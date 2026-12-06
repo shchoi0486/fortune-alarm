@@ -598,7 +598,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get alarmSaved => 'Wecker gespeichert.';
 
   @override
-  String get alarmSavedButDisabled => 'Wecker gespeichert, aber ausgeschaltet. Erlaube die Berechtigung und schalte den Wecker dann ein.';
+  String get alarmSavedButDisabled =>
+      'Wecker gespeichert, aber ausgeschaltet. Erlaube die Berechtigung und schalte den Wecker dann ein.';
 
   @override
   String get alarmScheduledTitle => 'Wecker gestellt';

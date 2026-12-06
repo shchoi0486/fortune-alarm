@@ -587,7 +587,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get alarmSaved => 'アラームが保存されました。';
 
   @override
-  String get alarmSavedButDisabled => 'アラームは保存しましたが、オフの状態です。権限を許可してからアラームをオンにしてください。';
+  String get alarmSavedButDisabled =>
+      'アラームは保存しましたが、オフの状態です。権限を許可してからアラームをオンにしてください。';
 
   @override
   String get alarmScheduledTitle => 'アラーム設定完了';

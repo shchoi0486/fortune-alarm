@@ -600,7 +600,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get alarmSaved => 'Alarma guardada.';
 
   @override
-  String get alarmSavedButDisabled => 'Alarma guardada, pero está desactivada. Permite el permiso y luego actívala.';
+  String get alarmSavedButDisabled =>
+      'Alarma guardada, pero está desactivada. Permite el permiso y luego actívala.';
 
   @override
   String get alarmScheduledTitle => 'Alarma programada';

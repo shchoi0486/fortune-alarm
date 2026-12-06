@@ -599,7 +599,8 @@ class AppLocalizationsRu extends AppLocalizations {
   String get alarmSaved => 'Будильник сохранен.';
 
   @override
-  String get alarmSavedButDisabled => 'Будильник сохранён, но выключен. Разрешите доступ и включите будильник.';
+  String get alarmSavedButDisabled =>
+      'Будильник сохранён, но выключен. Разрешите доступ и включите будильник.';
 
   @override
   String get alarmScheduledTitle => 'Будильник установлен';
