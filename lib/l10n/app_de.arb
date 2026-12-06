@@ -2723,6 +2723,7 @@
   },
   "addMinutes": "+ {minutes} Min.",
   "alarmSaved": "Wecker gespeichert.",
+  "alarmSavedButDisabled": "Wecker gespeichert, aber ausgeschaltet. Erlaube die Berechtigung und schalte den Wecker dann ein.",
   "alarmScheduledBody": "Der Wecker klingelt um {time}.",
   "alarmScheduledTitle": "Wecker gestellt",
   "cheerUp": "Ich wünsche dir einen tollen und produktiven Tag!",

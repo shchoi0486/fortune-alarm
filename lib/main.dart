@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
@@ -18,6 +19,7 @@ import 'features/calendar/calendar_screen.dart';
 import 'services/notification_service.dart';
 import 'services/alarm_scheduler_service.dart';
 import 'services/ad_service.dart'; // 광고 서비스 임포트
+import 'services/analytics_service.dart'; // 퍼널 분석 임포트
 import 'data/models/alarm_model.dart';
 import 'data/models/math_difficulty.dart';
 import 'data/models/mission_model.dart';
@@ -45,7 +47,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'features/mission/supplement/supplement_mission_screen.dart';
 import 'features/mission/water/water_mission_screen.dart';
 import 'widgets/fortune_cookie_bar.dart';
-import 'widgets/ad_widgets.dart'; // 광고 위젯 임포트
 import 'services/cookie_service.dart';
 import 'services/sharing_service.dart';
 import 'providers/mission_provider.dart';
@@ -114,6 +115,9 @@ void main() async {
         options: DefaultFirebaseOptions.currentPlatform,
       ).timeout(const Duration(seconds: 5));
       debugPrint('Step 5: Firebase initialized');
+      // 퍼널 분석은 앱 시작을 막지 않도록 기다리지 않는다.
+      // (AnalyticsService 내부에서 실패/타임아웃을 모두 삼킨다)
+      unawaited(AnalyticsService.init());
     } catch (e) {
       debugPrint('Firebase initialization failed or timed out: $e');
     }
@@ -878,7 +882,9 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
         if (alarms.isEmpty && !_initialNotificationHandled && !isFirstRunCompleted) {
           // 첫 실행 시 온보딩 화면 표시
           navigatorKey.currentState?.push(
-            MaterialPageRoute(builder: (context) => const FirstAlarmStepScreen()),
+            MaterialPageRoute(
+              builder: (context) => const FirstAlarmStepScreen(source: 'launch'),
+            ),
           );
           // [수정] 한 번이라도 앱을 켰다면 다음 실행 시에는 온보딩을 보여주지 않도록 즉시 플래그 저장
           await prefs.setBool('first_run_completed', true);
@@ -1554,24 +1560,10 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
                 ),
               ),
               
-              // 2. 텍스트 광고 (메뉴바와 시스템 네비게이션바 사이)
-              ListAdWidget(
-                height: 35,
-                margin: EdgeInsets.zero,
-                backgroundColor: isDark ? const Color(0xFF121212) : Colors.white,
-                factoryId: 'textBanner',
-                showBorder: false,
-                showShadow: false,
-                borderRadius: 0,
-                border: Border(
-                  top: BorderSide(
-                    color: isDark ? Colors.white12 : const Color(0xFFE0E0E0),
-                    width: 0.5,
-                  ),
-                ),
-              ),
-              
-              // 시스템 네비게이션바 영역 확보
+              // 2. 시스템 네비게이션바 영역만 확보 (상시 하단 배너 광고 제거)
+              // [P0] 메뉴바 아래에 늘 붙어 있던 텍스트 광고(ListAdWidget)를 제거한다.
+              // 첫 화면부터 광고가 자리를 차지해 이탈을 키우던 지점이라,
+              // 광고는 운세 잠금 해제/기상 완료 등 사용자가 선택한 순간에만 노출한다.
               SafeArea(top: false, child: const SizedBox.shrink()),
             ],
           ),

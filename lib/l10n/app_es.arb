@@ -2723,6 +2723,7 @@
   },
   "addMinutes": "+ {minutes}m",
   "alarmSaved": "Alarma guardada.",
+  "alarmSavedButDisabled": "Alarma guardada, pero está desactivada. Permite el permiso y luego actívala.",
   "alarmScheduledBody": "La alarma sonará a las {time}.",
   "alarmScheduledTitle": "Alarma programada",
   "cheerUp": "¡Que tengas un día excelente y productivo!",

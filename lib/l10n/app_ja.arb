@@ -2723,6 +2723,7 @@
   },
   "addMinutes": "+ {minutes}分",
   "alarmSaved": "アラームが保存されました。",
+  "alarmSavedButDisabled": "アラームは保存しましたが、オフの状態です。権限を許可してからアラームをオンにしてください。",
   "alarmScheduledBody": "{time}にアラームが鳴ります。",
   "alarmScheduledTitle": "アラーム設定完了",
   "cheerUp": "今日も一日頑張りましょう！",

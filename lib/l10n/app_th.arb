@@ -13,5 +13,6 @@
   "alarm": "นาฬิกาปลุก",
   "calendar": "ปฏิทิน",
   "mission": "ภารกิจ",
-  "fortune": "ดูดวง"
+  "fortune": "ดูดวง",
+  "alarmSavedButDisabled": "Alarm saved, but it is off. Allow the permission, then turn the alarm on."
 }

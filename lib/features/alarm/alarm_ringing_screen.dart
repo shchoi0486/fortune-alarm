@@ -15,6 +15,7 @@ import '../../providers/alarm_list_provider.dart';
 import '../../providers/mission_provider.dart';
 import '../../services/notification_service.dart';
 import '../../services/alarm_scheduler_service.dart';
+import '../../services/analytics_service.dart';
 import '../../services/ml_service.dart';
 import '../../data/models/alarm_model.dart';
 import '../../core/constants/mission_type.dart';
@@ -203,6 +204,12 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
       });
 
       if (_alarm != null) {
+        // 퍼널: 알람이 실제로 울림
+        AnalyticsService.alarmRinging(
+          missionType: _alarm!.missionType.name,
+          isSnooze: _alarm!.id.endsWith('_snooze'),
+        );
+
         // 배경 초기화 (랜덤 배경 등)
         await _initializeBackground();
 
@@ -715,6 +722,14 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
 
     try {
       _isMissionCompleted = true;
+      // 퍼널: 알람 끄기(미션 완료 포함) 완료
+      final AlarmModel? ringingAlarm = _alarm;
+      if (ringingAlarm != null) {
+        AnalyticsService.alarmDismissed(
+          missionType: ringingAlarm.missionType.name,
+          isSnooze: ringingAlarm.id.endsWith('_snooze'),
+        );
+      }
       await _clearPendingAlarmFlag();
       await _setMissionActive(false);
       await _stopAlarm(); // 소리, 진동, 서비스, 알림 중지

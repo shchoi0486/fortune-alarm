@@ -2701,6 +2701,7 @@
   },
   "addMinutes": "+ {minutes}m",
   "alarmSaved": "Alarme enregistrée.",
+  "alarmSavedButDisabled": "Alarme enregistrée, mais désactivée. Autorisez l'autorisation, puis activez l'alarme.",
   "alarmScheduledBody": "L'alarme sonnera à {time}.",
   "alarmScheduledTitle": "Alarme programmée",
   "cheerUp": "Passez une excellente journée productive !",

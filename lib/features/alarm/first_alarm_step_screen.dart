@@ -4,10 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fortune_alarm/l10n/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../services/analytics_service.dart';
 import 'add_alarm_screen.dart';
 
 class FirstAlarmStepScreen extends ConsumerStatefulWidget {
-  const FirstAlarmStepScreen({super.key});
+  /// 진입 경로: `launch`(첫 실행 온보딩) / `first_alarm_cta`(알람 목록의 첫 알람 만들기)
+  final String source;
+
+  const FirstAlarmStepScreen({super.key, this.source = 'unknown'});
 
   @override
   ConsumerState<FirstAlarmStepScreen> createState() => _FirstAlarmStepScreenState();
@@ -19,9 +23,13 @@ class _FirstAlarmStepScreenState extends ConsumerState<FirstAlarmStepScreen> {
   late FixedExtentScrollController _hourController;
   late FixedExtentScrollController _minuteController;
 
+  /// 온보딩 소요 시간 측정용 (퍼널 분석)
+  final DateTime _startedAt = DateTime.now();
+
   @override
   void initState() {
     super.initState();
+    AnalyticsService.onboardingStart(source: widget.source);
     // [사용자 요청] 초기 시간을 오전 7:00로 설정
     final now = DateTime.now();
     _selectedTime = DateTime(now.year, now.month, now.day, 7, 0);
@@ -265,6 +273,10 @@ class _FirstAlarmStepScreenState extends ConsumerState<FirstAlarmStepScreen> {
                       if (result == true && mounted) {
                         final prefs = await SharedPreferences.getInstance();
                         await prefs.setBool('first_run_completed', true);
+                        AnalyticsService.onboardingComplete(
+                          source: widget.source,
+                          elapsedSeconds: DateTime.now().difference(_startedAt).inSeconds,
+                        );
                         if (!context.mounted) return;
                         Navigator.pop(context);
                       }

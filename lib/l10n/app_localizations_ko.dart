@@ -588,6 +588,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get alarmSaved => '알람이 저장되었습니다.';
 
   @override
+  String get alarmSavedButDisabled => '알람은 저장했지만 꺼진 상태예요. 권한을 허용한 뒤 알람을 켜 주세요.';
+
+  @override
   String get alarmScheduledTitle => '알람 설정됨';
 
   @override

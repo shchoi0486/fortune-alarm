@@ -2723,6 +2723,7 @@
   },
   "addMinutes": "+ {minutes} мин.",
   "alarmSaved": "Будильник сохранен.",
+  "alarmSavedButDisabled": "Будильник сохранён, но выключен. Разрешите доступ и включите будильник.",
   "alarmScheduledBody": "Будильник прозвенит в {time}.",
   "alarmScheduledTitle": "Будильник установлен",
   "cheerUp": "Желаю отличного и продуктивного дня!",

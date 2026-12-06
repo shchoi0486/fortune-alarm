@@ -279,6 +279,7 @@
   },
   "pleaseSetTime": "Please set the time.",
   "alarmSaved": "Alarm saved.",
+  "alarmSavedButDisabled": "Alarm saved, but it is off. Allow the permission, then turn the alarm on.",
   "alarmScheduledTitle": "Alarm Scheduled",
   "alarmScheduledBody": "Alarm will ring at {time}.",
   "@alarmScheduledBody": {

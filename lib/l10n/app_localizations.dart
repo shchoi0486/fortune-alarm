@@ -1206,6 +1206,12 @@ abstract class AppLocalizations {
   /// **'Alarm saved.'**
   String get alarmSaved;
 
+  /// No description provided for @alarmSavedButDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm saved, but it is off. Allow the permission, then turn the alarm on.'**
+  String get alarmSavedButDisabled;
+
   /// No description provided for @alarmScheduledTitle.
   ///
   /// In en, this message translates to:

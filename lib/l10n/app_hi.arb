@@ -2723,6 +2723,7 @@
   },
   "addMinutes": "+ {minutes} मिनट",
   "alarmSaved": "अलार्म सहेजा गया।",
+  "alarmSavedButDisabled": "अलार्म सहेजा गया, लेकिन यह बंद है। अनुमति दें और फिर अलार्म चालू करें।",
   "alarmScheduledBody": "अलार्म {time} बजे बजेगा।",
   "alarmScheduledTitle": "अलार्म निर्धारित",
   "cheerUp": "आपका दिन शानदार और उत्पादक हो!",

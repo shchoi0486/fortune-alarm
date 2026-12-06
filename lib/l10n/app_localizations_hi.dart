@@ -596,6 +596,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get alarmSaved => 'अलार्म सहेजा गया।';
 
   @override
+  String get alarmSavedButDisabled => 'अलार्म सहेजा गया, लेकिन यह बंद है। अनुमति दें और फिर अलार्म चालू करें।';
+
+  @override
   String get alarmScheduledTitle => 'अलार्म निर्धारित';
 
   @override

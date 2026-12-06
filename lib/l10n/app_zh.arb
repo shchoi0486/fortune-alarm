@@ -2723,6 +2723,7 @@
   },
   "addMinutes": "+ {minutes}分钟",
   "alarmSaved": "闹钟已保存。",
+  "alarmSavedButDisabled": "闹钟已保存，但处于关闭状态。请允许权限后再打开闹钟。",
   "alarmScheduledBody": "闹钟将在 {time} 响起。",
   "alarmScheduledTitle": "闹钟已设定",
   "cheerUp": "祝你今天过得愉快且充实！",

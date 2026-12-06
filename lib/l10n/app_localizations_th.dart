@@ -598,6 +598,9 @@ class AppLocalizationsTh extends AppLocalizations {
   String get alarmSaved => 'Alarm saved.';
 
   @override
+  String get alarmSavedButDisabled => 'Alarm saved, but it is off. Allow the permission, then turn the alarm on.';
+
+  @override
   String get alarmScheduledTitle => 'Alarm Scheduled';
 
   @override

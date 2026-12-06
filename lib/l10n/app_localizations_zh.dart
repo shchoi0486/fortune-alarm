@@ -581,6 +581,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get alarmSaved => '闹钟已保存。';
 
   @override
+  String get alarmSavedButDisabled => '闹钟已保存，但处于关闭状态。请允许权限后再打开闹钟。';
+
+  @override
   String get alarmScheduledTitle => '闹钟已设定';
 
   @override

@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../services/alarm_scheduler_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/analytics_service.dart';
 import 'package:fortune_alarm/providers/alarm_list_provider.dart';
 import 'package:fortune_alarm/providers/theme_provider.dart';
 import 'package:fortune_alarm/l10n/app_localizations.dart';
@@ -196,7 +199,7 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                                 } else {
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute(builder: (context) => const FirstAlarmStepScreen()),
+                                    MaterialPageRoute(builder: (context) => const FirstAlarmStepScreen(source: 'first_alarm_cta')),
                                   );
                                 }
                               },
@@ -635,8 +638,44 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                 activeTrackColor: primaryColor,
                 inactiveThumbColor: Colors.grey[400],
                 inactiveTrackColor: isDark ? Colors.grey[700] : Colors.grey[300],
-                onChanged: (value) {
-                  ref.read(alarmListProvider.notifier).toggleAlarm(alarm.id);
+                onChanged: (value) async {
+                  await ref.read(alarmListProvider.notifier).toggleAlarm(alarm.id);
+                  if (!mounted || !value) return;
+
+                  // [이탈 개선] 권한이 없어 켜지지 못했으면 아무 반응 없이 끝내지 않고 알려준다.
+                  // (특히 '꺼진 상태로 저장된' 알람을 나중에 켜는 경로)
+                  AlarmModel? latest;
+                  for (final a in ref.read(alarmListProvider)) {
+                    if (a.id == alarm.id) {
+                      latest = a;
+                      break;
+                    }
+                  }
+                  if (latest == null || latest.isEnabled) return;
+
+                  final bool exactDenied = Platform.isAndroid &&
+                      !(await Permission.scheduleExactAlarm.status).isGranted;
+                  AnalyticsService.alarmPermissionDenied(
+                    permission: exactDenied ? 'schedule_exact_alarm' : 'unknown',
+                    stage: 'toggle_on',
+                  );
+
+                  if (!context.mounted) return;
+                  final l10n = AppLocalizations.of(context)!;
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        exactDenied
+                            ? l10n.exactAlarmPermissionDesc
+                            : l10n.batteryOptimizationPermissionDesc,
+                      ),
+                      duration: const Duration(seconds: 6),
+                      action: SnackBarAction(
+                        label: l10n.openSettings,
+                        onPressed: () => openAppSettings(),
+                      ),
+                    ),
+                  );
                 },
               ),
             ),

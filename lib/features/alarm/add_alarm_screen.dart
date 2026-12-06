@@ -25,6 +25,7 @@ import '../../core/constants/mission_type.dart';
 import '../../data/models/alarm_model.dart';
 import '../../data/models/math_difficulty.dart';
 import '../../services/alarm_scheduler_service.dart';
+import '../../services/analytics_service.dart';
 import 'package:fortune_alarm/providers/alarm_list_provider.dart';
 import '../../widgets/ad_widgets.dart';
 import 'ringtone_select_screen.dart';
@@ -4234,17 +4235,29 @@ class _AddAlarmScreenState extends ConsumerState<AddAlarmScreen> with WidgetsBin
 
     final l10n = AppLocalizations.of(context)!;
     // [P0-2] 첫 알람 저장을 권한 관문 4개로 막지 않는다.
-    // - 저장 전에 묻는 것은 알람이 울리는 데 꼭 필요한 "알림"과 "정확한 알람" 둘뿐이고,
-    // - 거절해도 저장을 중단하지 않는다 (조용한 실패는 저장 후 스낵바 안내로 막는다).
+    // - 저장 전에 묻는 것은 알람이 울리는 데 꼭 필요한 "알림" 하나뿐이다.
+    // - "정확한 알람"은 시스템 권한 화면으로 이동하는데, 저장을 누른 순간에
+    //   앱 밖으로 튕겨 나가면 첫 알람을 완성하지 못하고 이탈한다.
+    //   그래서 저장이 끝난 뒤(실패 시 안내 단계에서) 한 번만 요청한다.
     // - "다른 앱 위에 표시"·배터리 최적화는 저장 후 비차단 안내에서만 언급한다.
-    if (Platform.isAndroid && await Permission.scheduleExactAlarm.isDenied) {
-      // 저장을 누른 시점에 한 번만 요청하고, 결과와 상관없이 저장은 계속한다.
-      await Permission.scheduleExactAlarm.request();
+    bool exactAlarmGranted = true;
+    bool notificationGranted = true;
+    if (Platform.isAndroid) {
+      exactAlarmGranted = (await Permission.scheduleExactAlarm.status).isGranted;
     }
 
     if (await Permission.notification.isDenied) {
       await Permission.notification.request();
     }
+    notificationGranted = (await Permission.notification.status).isGranted;
+
+    final String exactLabel = exactAlarmGranted ? 'granted' : 'denied';
+    final String notifLabel = notificationGranted ? 'granted' : 'denied';
+    final String permissionState =
+        (Platform.isAndroid ? 'exact=$exactLabel;' : '') + 'notif=$notifLabel';
+
+    // 이 기기의 첫 알람인지 (퍼널 분석용)
+    final bool wasFirstAlarm = ref.read(alarmListProvider).isEmpty;
 
     // 미션 선택 시 이미지 확인 (카메라 미션인 경우에만)
     final isCameraMission = _selectedMission == MissionType.cameraSink ||
@@ -4406,67 +4419,120 @@ class _AddAlarmScreenState extends ConsumerState<AddAlarmScreen> with WidgetsBin
         }
       }
 
-      if (!scheduled && mounted) {
-        if (Platform.isAndroid) {
-          bool isExactAlarmDenied = await Permission.scheduleExactAlarm.isDenied;
-          bool isIgnoreBatteryOptimizationsDenied = await Permission.ignoreBatteryOptimizations.isDenied;
-          bool isSystemAlertWindowDenied = await Permission.systemAlertWindow.isDenied;
-
-          if (isExactAlarmDenied) {
-            if (!mounted) return;
-            await _showPermissionGuideDialog(
-              title: l10n.permissionRequired,
-              description: l10n.exactAlarmFailMessage,
-              icon: Icons.timer_outlined,
-              requestFunc: () {
-                // 사용자가 안내를 수락한 경우에만 복귀 시 자동 재시도 플래그를 건다.
-                // (취소했는데 플래그가 남아 앱 복귀마다 창이 다시 뜨는 문제 방지)
-                _isPendingSaveAfterPermission = true;
-                return Permission.scheduleExactAlarm.request();
-              },
-            );
-          } else if (isIgnoreBatteryOptimizationsDenied) {
-            if (!mounted) return;
-            _isPendingSaveAfterPermission = true;
-            await _showBatteryOptimizationFullScreenGuide();
-          } else if (isSystemAlertWindowDenied) {
-            if (!mounted) return;
-            _isPendingSaveAfterPermission = true;
-            await _showOverlayPermissionFullScreenGuide();
-          } else {
-            // 모든 권한이 허용되었는데도 실패한 경우 (예외 상황)
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(AppLocalizations.of(context)!.alarmSaveError),
-                action: SnackBarAction(
-                  label: AppLocalizations.of(context)!.openSettings,
-                  onPressed: () => openAppSettings(),
-                ),
-                duration: const Duration(seconds: 5),
-              ),
-            );
-          }
-        } else {
-          // Android가 아닌 다른 플랫폼에서 실패한 경우
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(AppLocalizations.of(context)!.alarmSaveError),
-                action: SnackBarAction(
-                  label: AppLocalizations.of(context)!.openSettings,
-                onPressed: () => openAppSettings(),
-              ),
-              duration: const Duration(seconds: 5),
-            ),
+      // [이탈 개선] 스케줄에 실패해도(대표적으로 "정확한 알람"·알림 권한 거절)
+      // 사용자가 방금 만든 알람을 버리지 않는다.
+      // - 울리지 않는 '켜진' 알람(유령 알람)이 되지 않도록 꺼진 상태로 저장한다.
+      // - 안내 다이얼로그는 한 번만 띄우고, 권한을 허용하면 그 자리에서 자동으로 켠다.
+      // - 어떤 경우에도 화면을 닫아, 설정이 알람 목록에 남게 한다.
+      if (!scheduled) {
+        if (Platform.isAndroid && !exactAlarmGranted) {
+          AnalyticsService.alarmPermissionDenied(
+            permission: 'schedule_exact_alarm',
+            stage: 'save',
           );
         }
-      }
+        if (!notificationGranted) {
+          AnalyticsService.alarmPermissionDenied(
+            permission: 'notifications',
+            stage: 'save',
+          );
+        }
 
-      if (!scheduled) {
-        // 등록 실패 시 저장/닫기를 하면 켜진 유령 알람이 된다. 여기서 중단.
-        // (scheduleAlarm은 검증 후에만 기존 스케줄을 건드리므로 이전 설정은 유지됨)
-        if (mounted) setState(() => _isSaving = false);
+        final AlarmModel disabledAlarm = alarm.copyWith(isEnabled: false);
+        bool persisted = false;
+        try {
+          if (prevAlarm != null) {
+            await ref.read(alarmListProvider.notifier).updateAlarm(disabledAlarm);
+          } else {
+            await ref.read(alarmListProvider.notifier).addAlarm(disabledAlarm);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setBool('first_run_completed', true);
+          }
+          persisted = true;
+        } catch (e) {
+          debugPrint('[AddAlarmScreen] Failed to persist disabled alarm: $e');
+        }
+
+        AnalyticsService.alarmSaved(
+          isFirst: wasFirstAlarm,
+          missionType: _selectedMission.name,
+          scheduled: false,
+          permissionState: permissionState,
+        );
+
+        bool enabledNow = false;
+        if (Platform.isAndroid && !exactAlarmGranted && mounted) {
+          final wantsFix = await _showPermissionGuideDialog(
+            title: l10n.permissionRequired,
+            description: l10n.exactAlarmFailMessage,
+            icon: Icons.timer_outlined,
+            requestFunc: () => Permission.scheduleExactAlarm.request(),
+          );
+          // '확인'을 눌러 설정 화면에 다녀온 경우, 실제 허용 여부를 다시 확인하고
+          // 허용됐으면 저장해 둔 알람을 바로 켜 준다.
+          if (wantsFix && mounted) {
+            final grantedNow =
+                (await Permission.scheduleExactAlarm.status).isGranted;
+            if (grantedNow) {
+              try {
+                enabledNow = await AlarmSchedulerService.scheduleAlarm(
+                  disabledAlarm.copyWith(isEnabled: true),
+                );
+              } catch (e) {
+                debugPrint('[AddAlarmScreen] Retry schedule failed: $e');
+              }
+              if (enabledNow) {
+                await ref.read(alarmListProvider.notifier).updateAlarm(
+                      disabledAlarm.copyWith(isEnabled: true),
+                    );
+              }
+            }
+          }
+        } else if (Platform.isAndroid && exactAlarmGranted && mounted) {
+          // 정확한 알람 권한은 있는데도 예약에 실패한 예외 상황:
+          // 배터리 최적화·다른 앱 위에 표시 안내가 도움이 되므로 한 번만 보여준다.
+          try {
+            if ((await Permission.ignoreBatteryOptimizations.status).isDenied) {
+              if (!mounted) return;
+              await _showBatteryOptimizationFullScreenGuide();
+            } else if ((await Permission.systemAlertWindow.status).isDenied) {
+              if (!mounted) return;
+              await _showOverlayPermissionFullScreenGuide();
+            }
+          } catch (e) {
+            debugPrint('[AddAlarmScreen] Permission guide failed: $e');
+          }
+        }
+
+        if (!mounted) return;
+        await _stopPreview(); // 저장 시 미리듣기 종료
+        if (!mounted) return;
+
+        // 화면이 pop된 뒤에도 스낵바가 보이도록 전역 messenger를 먼저 잡아둔다.
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              persisted
+                  ? (enabledNow ? l10n.alarmSaved : l10n.alarmSavedButDisabled)
+                  : l10n.alarmSaveError,
+            ),
+            duration: const Duration(seconds: 6),
+            action: enabledNow
+                ? null
+                : SnackBarAction(
+                    label: l10n.openSettings,
+                    onPressed: () => openAppSettings(),
+                  ),
+          ),
+        );
+
+        if (persisted) {
+          // 꺼진 상태라도 저장은 끝났다. 화면을 닫아 설정이 목록에 남게 한다.
+          Navigator.pop(context, true);
+        } else if (mounted) {
+          setState(() => _isSaving = false);
+        }
         return;
       }
 
@@ -4481,6 +4547,13 @@ class _AddAlarmScreenState extends ConsumerState<AddAlarmScreen> with WidgetsBin
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('first_run_completed', true);
       }
+
+      AnalyticsService.alarmSaved(
+        isFirst: wasFirstAlarm,
+        missionType: _selectedMission.name,
+        scheduled: true,
+        permissionState: permissionState,
+      );
 
       if (!mounted) return;
       await _stopPreview(); // 저장 시 미리듣기 종료
@@ -4878,11 +4951,11 @@ class _AddAlarmScreenState extends ConsumerState<AddAlarmScreen> with WidgetsBin
     return true;
   }
 
-  /// 권한 안내 다이얼로그를 띄우고, 실제로 권한 요청을 트리거했는지 반환한다.
+  /// 권한 안내 다이얼로그를 띄우고, 사용자가 '확인'을 눌러 실제로 권한 요청을
+  /// 트리거했는지 반환한다.
   ///
-  /// 취소하면 아무 것도 하지 않는다. 호출부에서 [_isPendingSaveAfterPermission] 을
-  /// 이 반환값으로 설정해야 한다. (이전 구현은 취소해도 플래그가 true로 남아
-  /// 다음 resume 에서 사용자가 저장 버튼을 누르지 않았는데도 저장이 실행되었다)
+  /// 취소하면 아무 것도 하지 않는다. 호출부는 반환값이 true일 때만 설정 화면에서
+  /// 돌아온 뒤 상태를 다시 확인한다(저장을 재실행하지 않는다 — 알람은 이미 저장돼 있다).
   Future<bool> _showPermissionGuideDialog({
     required String title,
     required String description,

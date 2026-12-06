@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:fortune_alarm/l10n/app_localizations.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:fortune_alarm/services/ad_service.dart';
+import 'package:fortune_alarm/services/analytics_service.dart';
 import 'package:fortune_alarm/services/cookie_service.dart';
 
 mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
@@ -62,6 +63,8 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
   void _showAdDirectly() {
     AdService.showRewardedAd(
       onRewardEarned: () async {
+        // 퍼널: 보상형 광고 보상 지급(광고 시청 완료)
+        AnalyticsService.fortuneAdCompleted(surface: 'rewarded_direct');
         await _cookieService.addCookies(2);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -113,7 +116,10 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
         timeoutTimer?.cancel();
         if (!_isWaitingForAd) return;
         _isWaitingForAd = false;
-        
+
+        // 퍼널: 보상형 광고 보상 지급(광고 시청 완료)
+        AnalyticsService.fortuneAdCompleted(surface: 'rewarded_loading');
+
         if (mounted) {
           Navigator.of(context, rootNavigator: true).pop(); // Close loading dialog
         }
@@ -337,6 +343,9 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
     } catch (_) {}
 
     if (!mounted) return false;
+
+    // 퍼널: 운세 잠금 해제(광고 시청/쿠키 사용) 선택창 노출
+    AnalyticsService.fortuneAdGateShown();
 
     // Show dialog
     final String? choice = await showDialog<String>(

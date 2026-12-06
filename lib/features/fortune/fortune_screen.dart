@@ -17,6 +17,7 @@ import 'dart:math';
 import 'package:intl/intl.dart';
 import 'package:fortune_alarm/services/cookie_service.dart';
 import '../../services/user_activity_service.dart';
+import '../../services/analytics_service.dart';
 import '../../widgets/ad_banner_widget.dart';
 import 'mixins/fortune_access_mixin.dart';
 
@@ -39,6 +40,8 @@ class _FortuneScreenState extends ConsumerState<FortuneScreen> with FortuneAcces
   @override
   void initState() {
     super.initState();
+    // 운세 탭은 화면이 다시 마운트될 때마다 진입 이벤트를 남긴다.
+    AnalyticsService.fortuneTabViewed();
     _initHive();
   }
 
