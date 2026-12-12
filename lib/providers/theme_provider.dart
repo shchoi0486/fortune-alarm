@@ -66,7 +66,6 @@ class ThemeNotifier extends StateNotifier<ThemeState> {
     // 테마 변경 시 광고 캐시 초기화 및 다시 로드
     AdService.clearPreloadedAds();
     AdService.preloadListAd(brightness: isDark ? Brightness.dark : Brightness.light);
-    AdService.preloadExitAd(brightness: isDark ? Brightness.dark : Brightness.light);
   }
   
   Future<void> setTheme(ThemeMode mode) async {
@@ -86,7 +85,6 @@ class ThemeNotifier extends StateNotifier<ThemeState> {
     else if (mode == ThemeMode.dark) brightness = Brightness.dark;
     
     AdService.preloadListAd(brightness: brightness);
-    AdService.preloadExitAd(brightness: brightness);
   }
 
   Future<void> setPrimaryColor(Color color) async {

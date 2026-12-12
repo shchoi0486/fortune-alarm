@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'cookie_service.dart';
 
 class AdService {
@@ -73,9 +74,6 @@ class AdService {
   }
 
   // --- Preloading Logic ---
-  
-  static NativeAd? _preloadedExitAd;
-  static Completer<void>? _exitAdLoadCompleter;
 
   // 네이티브 광고 풀 크기.
   // DAU 가 매우 적어서(일 5~6명) 광고를 많이 미리 적재해도 쓸 곳이 없다.
@@ -90,6 +88,13 @@ class AdService {
   // 전면 광고 관련
   static InterstitialAd? _interstitialAd;
   static bool _isInterstitialAdLoading = false;
+
+  // 전면 광고 노출 간격 관리 (앱을 다시 켜도 유지된다)
+  static const String _lastInterstitialShownKey = 'ad_interstitial_last_shown_ms';
+  static const String _lastWakeUpInterstitialDateKey = 'ad_wakeup_interstitial_date';
+  static DateTime? _lastInterstitialShownAt;
+  static String? _lastWakeUpInterstitialDate;
+  static bool _interstitialStateLoaded = false;
 
   // 보상형 광고 프리로드 추가
   static RewardedAd? _preloadedRewardedAd;
@@ -246,14 +251,12 @@ class AdService {
         debugPrint('AdService: Subscription status updated via stream -> $isActive');
         isSubscriber = isActive;
         
-        // 구독자가 된 경우, 이미 로드된 전면형 광고들 메모리 해제
+        // 구독자가 된 경우, 이미 로드된 전면형/보상형 광고를 메모리 해제
         if (isActive) {
           _interstitialAd?.dispose();
           _interstitialAd = null;
           _preloadedRewardedAd?.dispose();
           _preloadedRewardedAd = null;
-          _preloadedExitAd?.dispose();
-          _preloadedExitAd = null;
         }
       }
     });
@@ -341,6 +344,94 @@ class AdService {
     );
 
     _interstitialAd!.show();
+  }
+
+  // ---------------------------------------------------------------------
+  // 전면 광고 노출 정책
+  //  - 예전에는 showInterstitialAd 호출부가 0건이어서 로드만 하고 노출은 없었다.
+  //  - 그렇다고 매번 띄우면 아침 알람 직후 이탈이 커지기 때문에,
+  //    '어디서 몇 시간에 한 번'을 명시해 호출한다.
+  // ---------------------------------------------------------------------
+  static String _dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  static Future<void> _ensureInterstitialStateLoaded() async {
+    if (_interstitialStateLoaded) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt(_lastInterstitialShownKey);
+      if (ms != null) _lastInterstitialShownAt = DateTime.fromMillisecondsSinceEpoch(ms);
+      _lastWakeUpInterstitialDate = prefs.getString(_lastWakeUpInterstitialDateKey);
+    } catch (_) {}
+    _interstitialStateLoaded = true;
+  }
+
+  static Future<void> _persistInterstitialState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_lastInterstitialShownAt != null) {
+        await prefs.setInt(
+          _lastInterstitialShownKey,
+          _lastInterstitialShownAt!.millisecondsSinceEpoch,
+        );
+      }
+      if (_lastWakeUpInterstitialDate != null) {
+        await prefs.setString(_lastWakeUpInterstitialDateKey, _lastWakeUpInterstitialDate!);
+      }
+    } catch (_) {}
+  }
+
+  /// 쿨다운을 지켜 전면 광고를 띄우고, 닫힐 때까지 기다린다.
+  ///
+  /// 반환값: 실제로 광고가 뜨고 닫혔으면 true, 정책/미로드로 건너뛰었으면 false.
+  /// [oncePerDay] 가 true 면 하루에 한 번만 노출한다(기상 완료 화면).
+  static Future<bool> showInterstitialWithCooldown({
+    required String placement,
+    Duration minInterval = const Duration(hours: 4),
+    bool oncePerDay = false,
+  }) async {
+    if (isSubscriber) {
+      debugPrint('AdService: Skip interstitial($placement) for subscriber');
+      return false;
+    }
+
+    await _ensureInterstitialStateLoaded();
+    final now = DateTime.now();
+    final String today = _dayKey(now);
+
+    if (oncePerDay && _lastWakeUpInterstitialDate == today) {
+      debugPrint('AdService: Skip interstitial($placement) - already shown today');
+      return false;
+    }
+    if (_lastInterstitialShownAt != null &&
+        now.difference(_lastInterstitialShownAt!) < minInterval) {
+      debugPrint('AdService: Skip interstitial($placement) - cooldown');
+      return false;
+    }
+
+    if (_interstitialAd == null) {
+      debugPrint('AdService: Skip interstitial($placement) - not loaded');
+      loadInterstitialAd();
+      return false;
+    }
+
+    _lastInterstitialShownAt = now;
+    if (oncePerDay) _lastWakeUpInterstitialDate = today;
+    unawaited(_persistInterstitialState());
+    debugPrint('AdService: Showing interstitial ($placement)');
+
+    final completer = Completer<bool>();
+    showInterstitialAd(
+      onAdDismissed: () {
+        if (!completer.isCompleted) completer.complete(true);
+      },
+    );
+    // 광고가 정상적으로 닫히면 onAdDismissed 로 완료된다. 만일 콜백이 오지 않는
+    // 이상 상황에서 화면 이동이 영원히 막히지 않도록 안전 시간을 둔다.
+    return completer.future.timeout(
+      const Duration(minutes: 2),
+      onTimeout: () => true,
+    );
   }
 
   /// 보상형 광고 사전 로드
@@ -499,10 +590,10 @@ class AdService {
         onAdFailedToShowFullScreenContent: (ad, error) {
           debugPrint('RewardedAd failed to show: $error');
           ad.dispose();
+          // [수익 보호] 표시 실패를 보상으로 처리하지 않는다.
+          // (예전에는 이 경로에서도 onRewardEarned() 를 불러 광고 없이 결과를 줬다)
           if (onAdClosed != null) onAdClosed();
           preloadRewardedAd(); // 다음을 위해 로드
-          // 실패 시에도 일단 진행할 수 있도록 콜백 호출 (UX 고려)
-          onRewardEarned();
         },
       );
       
@@ -515,60 +606,20 @@ class AdService {
 
     // 2. 광고 로드 실패 (getPreloadedRewardedAd가 null 반환)
     debugPrint('AdService: Failed to get rewarded ad (none preloaded and fresh load timed out/failed)');
-    if (onAdLoadFailed != null) onAdLoadFailed();
-    if (onAdClosed != null) onAdClosed();
-    
-    // UX를 위해 광고 로드 실패 시에도 보상을 지급할지 여부는 호출부에서 결정하거나
-    // 여기서 정책적으로 결정할 수 있음. 현재는 UX를 위해 지급하는 방향 유지 (이전 코드 참고)
-    // 단, mixin에서 처리하므로 여기서는 최소한의 알림만 수행
-    onRewardEarned(); 
+    // [수익 보호] 예전에는 로드 실패에도 onRewardEarned() 를 호출해
+    // 콘텐츠를 그냥 공짜로 열어줬다(무한 로딩/수익 누수).
+    // 이제는 호출부가 재시도·안내를 결정하도록 실패만 알린다.
+    if (onAdLoadFailed != null) {
+      onAdLoadFailed();
+    } else if (onAdClosed != null) {
+      onAdClosed();
+    }
     preloadRewardedAd();
   }
 
-  /// 종료 다이얼로그용 광고 사전 로드
-  static void preloadExitAd({Brightness? brightness}) async {
-    if (!_isInitialized) await initializationFuture;
-    if (_preloadedExitAd != null) return; // 이미 로드 중이거나 로드됨
-
-    final completer = Completer<void>();
-    _exitAdLoadCompleter = completer;
-
-    final isDarkMode = (brightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness) == Brightness.dark;
-
-    _preloadedExitAd = NativeAd(
-      adUnitId: nativeAdUnitId,
-      factoryId: 'dialogAd',
-      customOptions: {'theme': isDarkMode ? 'dark' : 'light'},
-      request: const AdRequest(),
-      nativeAdOptions: NativeAdOptions(
-        videoOptions: VideoOptions(
-          startMuted: true,
-          customControlsRequested: true, // [수정] 재생/음소거 버튼 숨김
-          clickToExpandRequested: false,
-        ),
-      ),
-      listener: NativeAdListener(
-        onAdLoaded: (ad) {
-          debugPrint('Preloaded Exit Ad loaded (Theme: ${isDarkMode ? "dark" : "light"})');
-          if (!completer.isCompleted) {
-            completer.complete();
-          }
-        },
-        onAdFailedToLoad: (ad, error) {
-          debugPrint('Preloaded Exit Ad failed: $error');
-          // [수정] 이미 핸드오프된 광고인 경우 여기서 dispose하지 않음 (UI에서 처리)
-          if (identical(_preloadedExitAd, ad)) {
-            ad.dispose();
-            _preloadedExitAd = null;
-            _exitAdLoadCompleter = null;
-          }
-          if (!completer.isCompleted) {
-             completer.completeError(error);
-          }
-        },
-      ),
-    )..load();
-  }
+  /// [정리] 종료 다이얼로그용 네이티브 광고 프리로드는 제거했다.
+  /// 이 광고를 보여주는 MissionResultDialog 호출부가 0건이어서, 앱을 켰 때마다
+  /// 네이티브 광고 요청만 1건씩 버리고 있었다(수익 0·지표만 악화).
 
   /// 리스트용 광고 사전 로드
   static void preloadListAd({Brightness? brightness}) async {
@@ -668,28 +719,8 @@ class AdService {
     _preloadedListAds.clear();
     _preloadedListAdTimes.clear();
     
-    // 종료 광고 제거
-    _preloadedExitAd?.dispose();
-    _preloadedExitAd = null;
-    _exitAdLoadCompleter = null;
-    
     // 로딩 중 카운트 초기화 (이미 로딩 중인 광고는 dispose logic에 의해 폐기됨)
     _listAdLoadingCount = 0;
-  }
-
-  /// 사전 로드된 종료 광고 가져오기 (소비됨)
-  /// 반환값: (광고 객체, 로딩 완료 Future)
-  static (NativeAd?, Future<void>?) getExitAd() {
-    final ad = _preloadedExitAd;
-    final future = _exitAdLoadCompleter?.future;
-    
-    // 가져가면 다음 사용을 위해 변수 초기화 (1회용)
-    _preloadedExitAd = null;
-    _exitAdLoadCompleter = null;
-    
-    // 만약 광고는 있는데 future가 없다면, 이미 로드되었거나 로드에 실패한 상태일 수 있음.
-    // 안전을 위해 광고가 있을 때만 반환하고, future가 없으면 이미 완료된 것으로 간주할 수 있도록 함.
-    return (ad, future);
   }
 
   /// 사전 로드된 리스트 광고 가져오기 (소비됨)

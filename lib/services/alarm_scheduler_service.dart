@@ -131,12 +131,16 @@ Future<void> alarmCallback(int id) async {
     debugPrint('[AlarmScheduler] Foreground Service Start Failed: $e');
   }
 
-  // [P0-1] 서비스 시작 성공/실패와 무관하게 앱 전면 호출은 항상 시도한다.
-  // 예전에는 startService 가 예외를 던지면 이 줄까지 건너뛰어
-  // "알람이 조용히 끝나는" 경로가 있었다.
-  // 백그라운드 아이솔레이트는 앱이 실행되면 종료되므로 재시도 루프가
-  // 무의미해질 수 있다. 호출 후 완료를 기다리지 않고 반환한다.
-  unawaited(_launchAppWithRetry());
+  // [P0-4] 앱 전면 호출 순서 교정.
+  // 예전에는 여기서 곧바로 앱을 띄웠는데, 앱이 콜드 스타트로 먼저 뜨면
+  // main 의 _checkPendingAlarmFlag 가 아직 기록되지 않은 플래그를 읽고
+  // "울릴 알람 없음"으로 판단해 알람 목록만 보여줬다(= 무음 제보의 한 경로).
+  // 이제 pending 플래그를 기록·flush 한 뒤(아래 4-1) 앱을 띄우고,
+  // Hive 읽기가 지연되더라도 화면은 뜨도록 3초 안전망만 남긴다.
+  final launchSafetyTimer = Timer(const Duration(seconds: 3), () {
+    debugPrint('[AlarmScheduler] Launch safety net fired (flag write took too long).');
+    unawaited(_launchAppWithRetry());
+  });
 
   // 3. Hive 및 데이터 로드
   Box<AlarmModel>? box;
@@ -261,8 +265,10 @@ Future<void> alarmCallback(int id) async {
           await stateBox.put('pending_alarm_set_at', DateTime.now().toIso8601String());
           await stateBox.flush(); // [중요] 즉시 파일에 쓰기 보장
           debugPrint('[AlarmScheduler] Pending alarm flag stored and flushed for payload: $payload');
-          
-          // 페이로드 저장 후 다시 한 번 앱 실행 시도
+
+          // 4-1. 플래그 기록을 끝낸 뒤에야 앱을 띄운다.
+          // (앱이 먼저 뜨면 main 이 빈 플래그를 읽고 목록 화면만 보여준다)
+          launchSafetyTimer.cancel();
           unawaited(_launchAppWithRetry());
         } catch (e) {
           debugPrint('[AlarmScheduler] Failed to store pending alarm flag: $e');
@@ -316,6 +322,7 @@ Future<void> alarmCallback(int id) async {
       debugPrint('[AlarmScheduler] CRITICAL: Fail-safe notification also failed: $e2');
     }
   } finally {
+    launchSafetyTimer.cancel();
     if (box != null && box.isOpen) await box.close();
   debugPrint('[AlarmScheduler] --- Alarm Callback End ---');
   }
@@ -380,11 +387,64 @@ Future<void> _launchAppWithRetry() async {
 @pragma('vm:entry-point')
 class AlarmSchedulerService {
   @pragma('vm:entry-point')
-  static Future<void> init() async {
+  static Future<void> init({bool deferReschedule = false}) async {
     await AndroidAlarmManager.initialize();
-    // [추가] 앱 시작 시 자가 치유(Self-Healing): 
+    // [추가] 앱 시작 시 자가 치유(Self-Healing):
     // OS 업데이트나 강제 종료로 인해 사라진 알람 스케줄을 복구합니다.
-    _rescheduleExistingAlarms();
+    //
+    // [P0-5] 하지만 runApp 이전에 바로 돌리면 '지금 울려야 할 알람'을
+    // '이미 지난 반복 알람'으로 오판해 내일로 덮어쓰고 알림까지 취소한다.
+    // 그래서 main 에서는 deferReschedule: true 로 초기화만 하고,
+    // 첫 프레임 이후 rescheduleExistingAlarms() 를 지연 호출한다.
+    if (deferReschedule) {
+      debugPrint('[AlarmScheduler] init: reschedule deferred until after runApp.');
+      return;
+    }
+    await _rescheduleExistingAlarms();
+  }
+
+  /// main 이 runApp 이후 지연 호출하는 공개 진입점.
+  /// 알람이 울리는 중이면 아무 것도 건드리지 않는다.
+  static Future<void> rescheduleExistingAlarms() async {
+    if (await _isAlarmTriggerInProgress()) {
+      debugPrint('[AlarmScheduler] Skipping reschedule: an alarm is triggering right now.');
+      return;
+    }
+    await _rescheduleExistingAlarms();
+  }
+
+  /// 지금 알람이 울리는 중인지(또는 방금 울리기 시작했는지) 전체 관점에서 판단한다.
+  /// pending 플래그(2분)·울림 플래그(6시간)를 본다.
+  static Future<bool> _isAlarmTriggerInProgress() async {
+    try {
+      final stateBox = Hive.isBoxOpen('app_state')
+          ? Hive.box('app_state')
+          : await Hive.openBox('app_state');
+      final now = DateTime.now();
+
+      final pendingPayload = stateBox.get('pending_alarm_payload');
+      final pendingAtStr = stateBox.get('pending_alarm_set_at') as String?;
+      if (pendingPayload != null && pendingPayload.toString().isNotEmpty) {
+        final pendingAt = pendingAtStr != null ? DateTime.tryParse(pendingAtStr) : null;
+        if (pendingAt == null ||
+            now.difference(pendingAt) <= const Duration(minutes: 2)) {
+          return true;
+        }
+      }
+
+      final ringingId = stateBox.get('active_ringing_alarm_id') as String?;
+      final ringingAtStr = stateBox.get('active_ringing_set_at') as String?;
+      if (ringingId != null && ringingId.isNotEmpty) {
+        final ringingAt = ringingAtStr != null ? DateTime.tryParse(ringingAtStr) : null;
+        if (ringingAt == null ||
+            now.difference(ringingAt) <= const Duration(hours: 6)) {
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[AlarmScheduler] Could not check trigger state: $e');
+    }
+    return false;
   }
 
   /// 앱 시작 시 기존 알람 상태를 확인하고 필요한 경우 재스케줄링
@@ -416,6 +476,21 @@ class AlarmSchedulerService {
           continue;
         }
         if (!alarm.isEnabled) continue;
+
+        // [P0-2] 지금 울리는 중이거나 방금(3분 이내) 울려야 했던 알람은
+        // 앱 시작 자가 치유가 절대 건드리지 않는다.
+        // - 반복 알람 분기에는 이 가드가 없어서, 콜드 스타트 자가 치유가
+        //   울리는 중인 반복 알람을 내일로 덮어쓰고 알림까지 취소했다.
+        //   (알림 취소 → 반복 알람음이 나는 울림 화면 진입 전에 소리가 사라짐)
+        // - 울림 플래그가 아직 기록되기 전(콜백이 Hive 를 읽는 중)에도
+        //   시간 비교로 보호한다.
+        final Duration dueFor = now.difference(alarm.time);
+        final bool dueJustNow =
+            !alarm.time.isAfter(now) && dueFor <= const Duration(minutes: 3);
+        if (dueJustNow || await _isAlarmInProgress(alarm.id)) {
+          debugPrint('[AlarmScheduler] Keep ${alarm.id}: ringing now (or due ${dueFor.inSeconds}s ago).');
+          continue;
+        }
 
         // 1. 이미 지난 알람인지 확인
         if (alarm.time.isBefore(now)) {
@@ -765,7 +840,15 @@ class AlarmSchedulerService {
       // 1. 기존 OS 스케줄 취소 (중복 예약 방지)
       // 재스케줄링 중에는 건너뜀 (소리 끊김 방지, AlarmManager는 ID가 같으면 자동 덮어쓰기)
       if (!isRescheduling) {
-        await cancelAlarm(alarm, cancelMain: true, cancelSnooze: true);
+        // [P0-3] 지금 울리고 있는(또는 pending) 알람을 다시 저장하는 경우라도
+        // 울림 알람은 지우지 않는다. 알림을 지우면 소리·울림 화면이 즉시 사라진다.
+        final bool preserveRinging = await _isAlarmInProgress(alarm.id);
+        await cancelAlarm(
+          alarm,
+          cancelMain: true,
+          cancelSnooze: true,
+          preserveRingingNotification: preserveRinging,
+        );
       }
 
       debugPrint('[AlarmScheduler] Calling scheduling service...');
@@ -903,7 +986,12 @@ class AlarmSchedulerService {
     await scheduleAlarm(snoozeAlarm);
   }
 
-  static Future<void> cancelAlarm(AlarmModel alarm, {bool cancelMain = true, bool cancelSnooze = true}) async {
+  static Future<void> cancelAlarm(
+    AlarmModel alarm, {
+    bool cancelMain = true,
+    bool cancelSnooze = true,
+    bool preserveRingingNotification = false,
+  }) async {
     final int alarmId = getStableId(alarm.id);
     
     if (cancelMain) {
@@ -918,7 +1006,7 @@ class AlarmSchedulerService {
     // cancelMain: false 는 "OS 스케줄은 유지하고 알림만 정리" 하는 호출자가 있으므로
     // (예: 반복 알람은 메인 스케줄을 절대 취소하지 않는다) 이 분기 안으로 옮긴다.
     final notificationService = NotificationService();
-    if (cancelMain) {
+    if (cancelMain && !preserveRingingNotification) {
       await notificationService.cancelNotification(alarmId);
     }
 
@@ -1057,6 +1145,7 @@ class AlarmSchedulerService {
   static Future<Map<String, dynamic>> diagnoseAlarmPermissions() async {
     Map<String, dynamic> result = {
       'scheduleExactAlarm': 'unknown',
+      'notification': 'unknown',
       'ignoreBatteryOptimizations': 'unknown',
       'hasIssues': false,
       'issues': <String>[],
@@ -1071,15 +1160,24 @@ class AlarmSchedulerService {
       // SCHEDULE_EXACT_ALARM 권한 확인
       final exactStatus = await Permission.scheduleExactAlarm.status;
       result['scheduleExactAlarm'] = exactStatus.name;
-      if (exactStatus.isDenied) {
+      if (!exactStatus.isGranted) {
         result['hasIssues'] = true;
         result['issues'].add('SCHEDULE_EXACT_ALARM denied');
+      }
+
+      // 알림 권한 (Android 13+). 허용되지 않으면 풀스크린 인텐트·알림음이
+      // 만들어지지 않아 '홈만 뜨고 무음'이 된다.
+      final notifStatus = await Permission.notification.status;
+      result['notification'] = notifStatus.name;
+      if (!notifStatus.isGranted) {
+        result['hasIssues'] = true;
+        result['issues'].add('POST_NOTIFICATIONS denied');
       }
 
       // 배터리 최적화 권한 확인
       final batteryStatus = await Permission.ignoreBatteryOptimizations.status;
       result['ignoreBatteryOptimizations'] = batteryStatus.name;
-      if (batteryStatus.isDenied) {
+      if (!batteryStatus.isGranted) {
         result['hasIssues'] = true;
         result['issues'].add('IGNORE_BATTERY_OPTIMIZATIONS denied');
       }
@@ -1111,6 +1209,16 @@ class AlarmSchedulerService {
     bool allRecovered = true;
 
     try {
+      // 알림 권한 (Android 13+)
+      var notifStatus = await Permission.notification.status;
+      if (!notifStatus.isGranted) {
+        notifStatus = await Permission.notification.request();
+        if (!notifStatus.isGranted) {
+          debugPrint('[AlarmScheduler] Could not recover POST_NOTIFICATIONS permission');
+          allRecovered = false;
+        }
+      }
+
       // 정각 알람 권한 재요청
       var exactStatus = await Permission.scheduleExactAlarm.status;
       if (exactStatus.isDenied) {

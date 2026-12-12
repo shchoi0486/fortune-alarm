@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../services/ad_service.dart';
+import '../services/cookie_service.dart';
 
 class AdBannerWidget extends StatefulWidget {
   final bool useCardStyle;
@@ -21,9 +23,34 @@ class _AdBannerWidgetState extends State<AdBannerWidget> {
   bool _isLoaded = false;
   bool _isAdRequestPending = false;
   double? _availableWidth;
+  bool _isSubscriber = AdService.isSubscriber;
+  StreamSubscription<bool>? _subscriptionStreamSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // 포춘패스 구독 상태가 바뀌면(구매·만료) 즉시 배너를 숨기거나 되살린다.
+    // (AdService.isSubscriber 는 static 이라 화면이 다시 그려지지 않으면
+    //  구독 후에도 배너가 남아 '광고 제거' 약속이 깨졌다)
+    _isSubscriber = AdService.isSubscriber;
+    _subscriptionStreamSub = CookieService().fortunePassActiveStream.listen((active) {
+      if (!mounted || active == _isSubscriber) return;
+      setState(() {
+        _isSubscriber = active;
+        _isLoaded = false;
+        _bannerAd?.dispose();
+        _bannerAd = null;
+      });
+      if (!active && _availableWidth != null) {
+        _loadAd(_availableWidth!);
+      }
+    });
+  }
+
+  bool get _shouldHide => _isSubscriber || AdService.isSubscriber;
 
   Future<void> _loadAd(double width) async {
-    if (_isAdRequestPending || width <= 0) return;
+    if (_shouldHide || _isAdRequestPending || width <= 0) return;
     _isAdRequestPending = true;
 
     try {
@@ -82,12 +109,16 @@ class _AdBannerWidgetState extends State<AdBannerWidget> {
 
   @override
   void dispose() {
+    _subscriptionStreamSub?.cancel();
     _bannerAd?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // 구독자는 배너를 아예 만들지 않는다(요청도 보내지 않는다).
+    if (_shouldHide) return const SizedBox.shrink();
+
     return LayoutBuilder(
       builder: (context, constraints) {
         if (_availableWidth == null || (_availableWidth! - constraints.maxWidth).abs() > 1) {

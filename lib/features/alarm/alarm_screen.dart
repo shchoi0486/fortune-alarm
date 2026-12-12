@@ -25,20 +25,30 @@ class AlarmScreen extends ConsumerStatefulWidget {
   ConsumerState<AlarmScreen> createState() => _AlarmScreenState();
 }
 
-class _AlarmScreenState extends ConsumerState<AlarmScreen> {
+class _AlarmScreenState extends ConsumerState<AlarmScreen> with WidgetsBindingObserver {
   Timer? _timer;
-  bool _isFabMenuOpen = false;
   bool _isFirstRunCompleted = true; // 기본값은 완료된 것으로 간주하여 깜빡임 방지
+  Map<String, dynamic>? _permissionDiagnosis;
+  bool _isFixingPermissions = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadFirstRunStatus();
-    _checkPermissions();
+    _checkAlarmPermissions();
     // 10초마다 화면 갱신 (남은 시간 텍스트 업데이트)
     _timer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (mounted) setState(() {});
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 설정 화면에서 권한을 바꾸고 돌아온 경우 배너를 갱신한다.
+    if (state == AppLifecycleState.resumed) {
+      _checkAlarmPermissions();
+    }
   }
 
   Future<void> _loadFirstRunStatus() async {
@@ -50,13 +60,152 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
     }
   }
 
-  Future<void> _checkPermissions() async {
-    // 앱 시작 시 강제적인 권한 요청은 main.dart에서 최소화함 (알림 권한만)
-    // 알람 설정 시 필요한 권한은 해당 시점에 가이드와 함께 요청하도록 변경
+  /// 알림 권한·정확한 알람·배터리 최적화 상태를 진단해 상단 배너로 보여준다.
+  /// (diagnoseAlarmPermissions 는 구현돼 있었지만 호출부가 없어 실제로는
+  ///  사용자에게 권한 문제가 전혀 안내되지 않았다)
+  Future<void> _checkAlarmPermissions() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final diagnosis = await AlarmSchedulerService.diagnoseAlarmPermissions();
+      if (!mounted) return;
+      setState(() => _permissionDiagnosis = diagnosis);
+    } catch (e) {
+      debugPrint('[AlarmScreen] Permission diagnosis failed: $e');
+    }
+  }
+
+  /// 1탭으로 필요한 권한을 요청한다. 영구 거부면 시스템 설정으로 안내한다.
+  Future<void> _fixPermissions(BuildContext context) async {
+    if (_isFixingPermissions) return;
+    setState(() => _isFixingPermissions = true);
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      if (await Permission.notification.isDenied) {
+        await Permission.notification.request();
+      }
+      if (await Permission.scheduleExactAlarm.isDenied) {
+        await Permission.scheduleExactAlarm.request();
+      }
+      if (await Permission.ignoreBatteryOptimizations.isDenied) {
+        await Permission.ignoreBatteryOptimizations.request();
+      }
+      await AlarmSchedulerService.attemptPermissionRecovery();
+      await _checkAlarmPermissions();
+
+      final stillIssues = _permissionDiagnosis?['hasIssues'] == true;
+      if (stillIssues && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(l10n.batteryOptimizationPermissionDesc),
+            duration: const Duration(seconds: 6),
+            action: SnackBarAction(
+              label: l10n.openSettings,
+              onPressed: () => openAppSettings(),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[AlarmScreen] Permission fix failed: $e');
+    } finally {
+      if (mounted) setState(() => _isFixingPermissions = false);
+    }
+  }
+
+  /// 권한 문제 배너 (문제가 없으면 빈 위젯)
+  Widget _buildPermissionBanner(AppLocalizations l10n, Color primaryColor, bool isDark) {
+    final diag = _permissionDiagnosis;
+    if (!Platform.isAndroid || diag == null || diag['hasIssues'] != true) {
+      return const SizedBox.shrink();
+    }
+
+    final List<String> messages = [];
+    if (diag['notification'] != 'granted') {
+      messages.add(l10n.notificationPermissionDescription);
+    }
+    if (diag['scheduleExactAlarm'] != 'granted') {
+      messages.add(l10n.exactAlarmPermissionDesc);
+    }
+    if (diag['ignoreBatteryOptimizations'] != 'granted') {
+      messages.add(l10n.batteryOptimizationPermissionDesc);
+    }
+    if (messages.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF3A2A10) : const Color(0xFFFFF4E5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: primaryColor.withOpacity(isDark ? 0.5 : 0.35),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.notifications_active_outlined, color: primaryColor, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  messages.first,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+                if (messages.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      messages.skip(1).join('\n'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.35,
+                        color: isDark ? Colors.white70 : Colors.black54,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 4),
+          _isFixingPermissions
+              ? const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : TextButton(
+                  onPressed: () => _fixPermissions(context),
+                  style: TextButton.styleFrom(
+                    foregroundColor: primaryColor,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    l10n.openSettings,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+        ],
+      ),
+    );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -112,6 +261,15 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                     ),
                     Row(
                       children: [
+                        // 퀵 알람 진입점 (기존 우측 하단 FAB 메뉴의 '퀵 알람'을 상단으로 옴겼다)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                          constraints: const BoxConstraints(),
+                          tooltip: AppLocalizations.of(context)!.quickAlarm,
+                          icon: Icon(Icons.bolt_rounded, color: textColor, size: 26),
+                          onPressed: () => _showQuickAlarmSheet(context),
+                        ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
@@ -158,6 +316,9 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                 ),
               ),
               
+              // 권한 문제 안내 배너 (알림·정확한 알람·배터리 최적화)
+              _buildPermissionBanner(AppLocalizations.of(context)!, primaryColor, isDark),
+
               Expanded(
                 child: alarms.isEmpty
                     ? Center(
@@ -221,7 +382,7 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
                         ),
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                         itemCount: alarms.length + 1,
                         separatorBuilder: (context, index) {
                           if (index == 0) return const SizedBox.shrink();
@@ -294,134 +455,10 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> {
               ),
             ],
           ),
-          
-          // FAB Menu Overlay
-          if (_isFabMenuOpen)
-            GestureDetector(
-              onTap: () => setState(() => _isFabMenuOpen = false),
-              child: Container(
-                color: Colors.black.withOpacity(0.5),
-                width: double.infinity,
-                height: double.infinity,
-              ),
-            ),
-            
-          // FAB Menu Buttons
-          if (_isFabMenuOpen)
-            Positioned(
-              right: 16,
-              bottom: 100, // Adjusted for FAB height and padding
-              child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _buildFabMenuItem(
-                label: AppLocalizations.of(context)!.quickAlarm,
-                icon: Icons.bolt_rounded,
-                iconColor: const Color(0xFFFFD60A), // 밝은 노란색
-                onTap: () {
-                  setState(() => _isFabMenuOpen = false);
-                  _showQuickAlarmSheet(context);
-                },
-                isDark: isDark,
-              ),
-              const SizedBox(height: 12),
-              _buildFabMenuItem(
-                label: AppLocalizations.of(context)!.alarm,
-                icon: Icons.alarm_rounded,
-                imageAsset: 'assets/icon/Fortune Icon_tran.png',
-                onTap: () {
-                  setState(() => _isFabMenuOpen = false);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => const AddAlarmScreen()),
-                  );
-                },
-                isDark: isDark,
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-    floatingActionButton: FloatingActionButton(
-        backgroundColor: primaryColor,
-        elevation: 4,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        onPressed: () {
-          setState(() {
-            _isFabMenuOpen = !_isFabMenuOpen;
-          });
-        },
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
-          child: Icon(
-            _isFabMenuOpen ? Icons.close_rounded : Icons.add_rounded, 
-            key: ValueKey(_isFabMenuOpen),
-            color: Colors.white,
-            size: 30
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-  Widget _buildFabMenuItem({
-    required String label,
-    required IconData icon,
-    required VoidCallback onTap,
-    required bool isDark,
-    Color? iconColor,
-    String? imageAsset,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 130, // 너비를 고정하여 두 버튼 크기를 동일하게 맞춤
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14), // 내부 패딩
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.2),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 28,
-              child: Center(
-                child: imageAsset != null
-                    ? Image.asset(imageAsset, width: 22, height: 22)
-                    : Icon(icon,
-                        color: iconColor ?? (isDark ? Colors.white : Colors.black87),
-                        size: 22),
-              ),
-            ),
-            const SizedBox(width: 10), // 아이콘과 텍스트 사이 적절한 간격
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.white : Colors.black87,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
-  }
+}
 
   void _showQuickAlarmSheet(BuildContext context) {
     showModalBottomSheet(

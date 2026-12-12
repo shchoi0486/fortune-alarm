@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:fortune_alarm/l10n/app_localizations.dart';
 
 import '../../providers/bottom_nav_provider.dart';
 import '../../providers/saju_provider.dart';
+import '../../services/ad_service.dart';
 
 /// 기상 완료 화면.
 ///
@@ -15,7 +17,8 @@ import '../../providers/saju_provider.dart';
 /// 광고나 쿠키 없이 바로 보여줍니다. 상세 운세(타로·토정비결 등)는 '자세한 결과 확인하기'를
 /// 눌렀을 때만 기존 운세 탭 경로를 사용합니다.
 ///
-/// ※ 이 화면에는 광고를 넣지 않습니다. (알람 해제 순간은 광고 금지 구역)
+/// ※ 이 화면 자체에는 광고를 넣지 않습니다. 화면 안에 배너·네이티브를 두지 않고,
+///   요약을 다 보고 '나가기'를 누르는 순간에만 전면 광고를 하루 1회 노출합니다.
 class WakeUpSummaryScreen extends ConsumerStatefulWidget {
   const WakeUpSummaryScreen({super.key});
 
@@ -34,6 +37,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
   int _score = 0;
   int _adviceIndex = 0;
   String _userName = '';
+  bool _isLeaving = false;
 
   @override
   void initState() {
@@ -113,6 +117,34 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
       _userName = userName;
       _isLoading = false;
     });
+  }
+
+  /// [수익] 기상 완료 후 나갈 때 전면 광고를 한 번만 보여주고 이동한다.
+  /// - 구독자는 AdService 안에서 건너뛴다.
+  /// - 하루 1회(oncePerDay) + 3시간 쿨다운으로, 알람을 두 번 끄는 날에도
+  ///   아침마다 광고가 반복되지 않는다.
+  /// - 요약(오늘의 운세)을 먼저 보여주고 나가는 순간에만 노출해
+  ///   알람 해제 직후 기분을 해치지 않도록 했다.
+  Future<void> _leave({required bool openFortune}) async {
+    if (_isLeaving) return;
+    setState(() => _isLeaving = true);
+
+    try {
+      await AdService.showInterstitialWithCooldown(
+        placement: 'wake_up_summary',
+        minInterval: const Duration(hours: 3),
+        oncePerDay: true,
+      );
+    } catch (e) {
+      debugPrint('[WakeUpSummary] Interstitial skipped: $e');
+    }
+
+    if (!mounted) return;
+    if (openFortune) {
+      _openFortuneTab();
+    } else {
+      _closeToMain();
+    }
   }
 
   void _closeToMain() {
@@ -305,7 +337,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                 _buildFortuneCard(l10n),
                 const SizedBox(height: 20),
                 ElevatedButton(
-                  onPressed: _openFortuneTab,
+                  onPressed: _isLeaving ? null : () => _leave(openFortune: true),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.amberAccent,
                     foregroundColor: Colors.black87,
@@ -325,7 +357,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                 ),
                 const SizedBox(height: 8),
                 TextButton(
-                  onPressed: _closeToMain,
+                  onPressed: _isLeaving ? null : () => _leave(openFortune: false),
                   style: TextButton.styleFrom(
                     foregroundColor: Colors.white70,
                     padding: const EdgeInsets.symmetric(vertical: 14),

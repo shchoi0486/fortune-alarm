@@ -47,6 +47,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'features/mission/supplement/supplement_mission_screen.dart';
 import 'features/mission/water/water_mission_screen.dart';
 import 'widgets/fortune_cookie_bar.dart';
+import 'widgets/ad_banner_widget.dart';
 import 'services/cookie_service.dart';
 import 'services/sharing_service.dart';
 import 'providers/mission_provider.dart';
@@ -59,7 +60,11 @@ final container = ProviderContainer();
 
 // 백그라운드와 통신하기 위한 포트 이름
 const String kAlarmPortName = 'alarm_notification_port';
-const MethodChannel _foregroundChannel = MethodChannel('com.seriessnap.fortune_alarm/foreground');
+// [P0-6] 네이티브(MainActivity.kt)의 채널명과 정확히 일치해야 한다.
+// 예전에는 'fortune_alarm' 으로 적혀 있어 bringToForeground 가 매번
+// MissingPluginException 으로 실패했다(예외는삼켜져 원인을 찾기 어려웠다).
+const MethodChannel _foregroundChannel =
+    MethodChannel('com.seriessnap.fortunealarm/foreground');
 
 void main() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
@@ -103,7 +108,8 @@ void main() async {
       onNotificationResponse: _onNotificationResponse
     );
     await FortunePushService.scheduleDailyPush();
-    await AlarmSchedulerService.init();
+    // [P0-5] 자가 치유 재예약은 runApp 이후로 미룬다 (아래에서 예약).
+    await AlarmSchedulerService.init(deferReschedule: true);
     SupplementAlarmService.init(hivePath: appDocumentDir.path);
     await RoutineAlarmService.scheduleDailyReminders();
     debugPrint('Step 3: Basic services initialized');
@@ -181,6 +187,16 @@ void main() async {
   } catch (e) {
     debugPrint('[Main] Error checking notification launch details: $e');
   }
+
+  // [P0-5] 앱 시작 자가 치유(재예약)를 첫 프레임 이후로 미룬다.
+  // 콜드 스타트 알람으로 앱이 뜨는 순간에 자가 치유가 같이 돌면,
+  // 지금 울려야 할 반복 알람을 '이미 지난 반복 알람'으로 오판해
+  // Hive 시각을 내일로 덮어쓰고 알림까지 취소한다(무음·목록만 증상).
+  // 시작 점검(최대 6초)과 알람 입장이 끝난 뒤로 충분히 띄우고,
+  // 그 사이 알람 트리거가 있으면 서비스 내부에서 건너뛴다.
+  Future.delayed(const Duration(seconds: 8), () {
+    unawaited(AlarmSchedulerService.rescheduleExistingAlarms());
+  });
 }
 
 // 어댑터 등록 로직 분리
@@ -1560,11 +1576,18 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
                 ),
               ),
               
-              // 2. 시스템 네비게이션바 영역만 확보 (상시 하단 배너 광고 제거)
-              // [P0] 메뉴바 아래에 늘 붙어 있던 텍스트 광고(ListAdWidget)를 제거한다.
-              // 첫 화면부터 광고가 자리를 차지해 이탈을 키우던 지점이라,
-              // 광고는 운세 잠금 해제/기상 완료 등 사용자가 선택한 순간에만 노출한다.
-              SafeArea(top: false, child: const SizedBox.shrink()),
+              // 2. 시스템 네비게이션바 영역만 확보 + 상시 하단 배너 광고
+              // [수익 복구] d911e2e 에서 완전히 제거됐던 하단 적응형 배너를 복구한다.
+              // 단, 포춘패스 구독자에게는 나오지 않는다(배너 자체가 구독자면 숨김).
+              if (!AdService.isSubscriber)
+                SafeArea(
+                  top: false,
+                  child: AdBannerWidget(
+                    margin: const EdgeInsets.symmetric(vertical: 2),
+                  ),
+                )
+              else
+                SafeArea(top: false, child: const SizedBox.shrink()),
             ],
           ),
         ),

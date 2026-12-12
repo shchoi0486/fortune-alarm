@@ -9,6 +9,8 @@ import 'package:fortune_alarm/services/cookie_service.dart';
 mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
   final CookieService _cookieService = CookieService();
   bool _isWaitingForAd = false;
+  bool _isLoadingDialogOpen = false;
+  Timer? _watchdogTimer;
   Completer<bool>? _adCompleter;
   VoidCallback? _onAccessGrantedCallback;
 
@@ -21,6 +23,7 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
+    _watchdogTimer?.cancel();
     super.dispose();
   }
 
@@ -61,8 +64,11 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
   }
 
   void _showAdDirectly() {
+    bool settled = false;
     AdService.showRewardedAd(
       onRewardEarned: () async {
+        if (settled) return;
+        settled = true;
         // 퍼널: 보상형 광고 보상 지급(광고 시청 완료)
         AnalyticsService.fortuneAdCompleted(surface: 'rewarded_direct');
         await _cookieService.addCookies(2);
@@ -73,91 +79,141 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
         _cookieService.useCookies(2).then((success) {
            if (!success) debugPrint('Failed to deduct cookies after ad');
         });
-        
-        _onAccessGrantedCallback?.call();
-        if (_adCompleter != null && !_adCompleter!.isCompleted) {
-          _adCompleter!.complete(true);
-        }
+        _grantAccess();
       },
       onAdClosed: () {
-        if (_adCompleter != null && !_adCompleter!.isCompleted) {
-          _adCompleter!.complete(false);
-        }
+        if (settled) return;
+        settled = true;
+        // 광고가 이미 로드된 상태에서 표시에 실패한 경우 — 재시도 없이 닫기만 한다.
+        _finishAdFailure(showNotice: false);
       },
     );
   }
 
   void _loadAndShowAd() {
-    Timer? timeoutTimer;
-    
-    // 타임아웃 설정 (AdService와 동기화하여 8초 정도로 설정)
-    timeoutTimer = Timer(const Duration(seconds: 8), () {
+    _isWaitingForAd = true;
+    _showLoadingDialog();
+
+    // [안전장치] 어떤 이유로든 결론이 나지 않으면 25초 뒤 로딩 창을 닫는다.
+    // (예전 8초 타임아웃은 '광고를 못 보여주면 무료로 통과'였고,
+    //  그 반대 급부가 없으면 앱이 무한 로딩으로 멈출 수 있었다.)
+    _watchdogTimer?.cancel();
+    _watchdogTimer = Timer(const Duration(seconds: 25), () {
       if (_isWaitingForAd && mounted) {
-        debugPrint('FortuneAccessMixin: Ad loading timed out (8s), giving free pass.');
-        _isWaitingForAd = false;
-        Navigator.of(context, rootNavigator: true).pop(); // Close loading dialog
-        
-        _onAccessGrantedCallback?.call();
-        if (_adCompleter != null && !_adCompleter!.isCompleted) {
-          _adCompleter!.complete(true);
-        }
-        
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context)!.freePassAfterTimeout),
-            duration: const Duration(seconds: 3),
-          ),
-        );
+        debugPrint('FortuneAccessMixin: Ad watchdog fired (25s).');
+        _finishAdFailure();
       }
     });
 
+    _attemptShowAd(attempt: 1);
+  }
+
+  /// 보상형 광고 시도. 로드 실패면 1회만 다시 시도하고, 그래도 안 되면 안내한다.
+  Future<void> _attemptShowAd({required int attempt}) async {
+    if (!mounted || !_isWaitingForAd) return;
+
+    bool settled = false;
+
     AdService.showRewardedAd(
       onRewardEarned: () async {
-        timeoutTimer?.cancel();
+        if (settled) return;
+        settled = true;
+        _watchdogTimer?.cancel();
         if (!_isWaitingForAd) return;
         _isWaitingForAd = false;
 
         // 퍼널: 보상형 광고 보상 지급(광고 시청 완료)
         AnalyticsService.fortuneAdCompleted(surface: 'rewarded_loading');
 
-        if (mounted) {
-          Navigator.of(context, rootNavigator: true).pop(); // Close loading dialog
-        }
+        _closeLoadingDialog();
 
         await _cookieService.addCookies(2);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppLocalizations.of(context)!.earnCookies(2))),
-          );
-        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppLocalizations.of(context)!.earnCookies(2))),
+        );
         _cookieService.useCookies(2).then((success) {
            if (!success) debugPrint('Failed to deduct cookies after ad');
         });
-        
-        _onAccessGrantedCallback?.call();
-        if (_adCompleter != null && !_adCompleter!.isCompleted) {
-          _adCompleter!.complete(true);
-        }
+
+        _grantAccess();
       },
+      // 광고가 떴다가 보상 없이 닫힌 경우(중간 이탈)는 다시 시도하지 않는다.
+      // 다시 띄우면 광고를 닫은 사용자를 붙잡는 셈이 된다.
       onAdClosed: () {
-        timeoutTimer?.cancel();
-        if (!_isWaitingForAd) return;
-        _isWaitingForAd = false;
-        
-        if (mounted) {
-          Navigator.of(context, rootNavigator: true).pop(); // Close loading dialog
-        }
-        
-        if (_adCompleter != null && !_adCompleter!.isCompleted) {
-          _adCompleter!.complete(false);
-        }
+        if (settled) return;
+        settled = true;
+        _finishAdFailure(showNotice: false);
       },
+      // 로드 자체가 실패한 경우만 1회 재시도한다.
       onAdLoadFailed: () {
-        timeoutTimer?.cancel();
-        // AdService.showRewardedAd 내부에서 onRewardEarned를 호출하므로 
-        // 여기서는 별도 처리를 하지 않아도 됨 (무료 패스 로직이 onRewardEarned로 흐름)
+        if (settled) return;
+        settled = true;
+        _handleAdLoadFailure(attempt: attempt);
       },
     );
+  }
+
+  void _grantAccess() {
+    _onAccessGrantedCallback?.call();
+    if (_adCompleter != null && !_adCompleter!.isCompleted) {
+      _adCompleter!.complete(true);
+    }
+  }
+
+  /// 1회 재시도 후 안내. 재시도 중에도 로딩 창은 그대로 두되,
+  /// 광고가 준비되면 바로 이어서 띄운다.
+  Future<void> _handleAdLoadFailure({required int attempt}) async {
+    if (!mounted) return;
+    if (attempt < 2) {
+      debugPrint('FortuneAccessMixin: Rewarded ad unavailable. Retrying once...');
+      AdService.preloadRewardedAd();
+      for (int i = 0; i < 12; i++) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (!mounted || !_isWaitingForAd) return;
+        if (AdService.isRewardedAdLoaded) {
+          _attemptShowAd(attempt: attempt + 1);
+          return;
+        }
+      }
+    }
+    _finishAdFailure();
+  }
+
+  /// 광고 없이 결과를 열어주지 않는다. 로딩 창을 닫고(필요하면) 한 줄 안내만 남긴다.
+  /// [showNotice] 는 '광고 로드 실패'에만 true. 사용자가 광고를 직접 닫은 경우는
+  /// 안내 없이 조용히 넘긴다.
+  void _finishAdFailure({bool showNotice = true}) {
+    if (_adCompleter == null || _adCompleter!.isCompleted) return;
+    _watchdogTimer?.cancel();
+    _isWaitingForAd = false;
+    _closeLoadingDialog();
+    if (!mounted) {
+      if (!_adCompleter!.isCompleted) _adCompleter!.complete(false);
+      return;
+    }
+    _adCompleter!.complete(false);
+    if (!showNotice) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.adLoadDelay),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  /// 로딩 다이얼로그를 안전하게 닫는다.
+  /// (예전에는 Navigator.pop() 을 무조건 불러, 창이 이미 닫힌 뒤에는
+  ///  아래 화면이 닫히는 사고가 날 수 있었다)
+  void _closeLoadingDialog() {
+    if (!_isLoadingDialogOpen) return;
+    _isLoadingDialogOpen = false;
+    if (!mounted) return;
+    try {
+      Navigator.of(context, rootNavigator: true).pop();
+    } catch (e) {
+      debugPrint('FortuneAccessMixin: Failed to close loading dialog: $e');
+    }
   }
 
   void _showLoadingDialog() {
@@ -175,6 +231,7 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
 
     Future.microtask(enableRetryUiLater);
 
+    _isLoadingDialogOpen = true;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -185,7 +242,11 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
 
           return WillPopScope(
             onWillPop: () async {
+              _isLoadingDialogOpen = false;
               _isWaitingForAd = false;
+              if (_adCompleter != null && !_adCompleter!.isCompleted) {
+                _adCompleter!.complete(false);
+              }
               return true;
             },
             child: Center(
@@ -252,6 +313,7 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
                             TextButton(
                               onPressed: () {
                                 _isWaitingForAd = false;
+                                _isLoadingDialogOpen = false;
                                 Navigator.of(context, rootNavigator: true).pop();
 
                                 if (_adCompleter != null && !_adCompleter!.isCompleted) {
@@ -273,6 +335,7 @@ mixin FortuneAccessMixin<T extends StatefulWidget> on State<T> {
                         TextButton(
                           onPressed: () {
                             _isWaitingForAd = false;
+                            _isLoadingDialogOpen = false;
                             Navigator.of(context, rootNavigator: true).pop();
 
                             if (_adCompleter != null && !_adCompleter!.isCompleted) {

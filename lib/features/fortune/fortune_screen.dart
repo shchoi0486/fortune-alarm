@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:fortune_alarm/l10n/app_localizations.dart';
@@ -16,6 +17,7 @@ import 'tojeong/tojeong_input_screen.dart';
 import 'dart:math';
 import 'package:intl/intl.dart';
 import 'package:fortune_alarm/services/cookie_service.dart';
+import '../../services/ad_service.dart';
 import '../../services/user_activity_service.dart';
 import '../../services/analytics_service.dart';
 import '../../widgets/ad_banner_widget.dart';
@@ -428,6 +430,11 @@ class _FortuneScreenState extends ConsumerState<FortuneScreen> with FortuneAcces
     try {
       HapticFeedback.mediumImpact();
     } catch (_) {}
+
+    // [수익 복구] 행운 칩(색·물건·방향) 공개 시 전면 광고를 다시 연결한다.
+    // 단, 공개 자체를 막지 않고 칩이 먼저 뒤집히게 한 뒤 광고를 띄운다.
+    // 쿨다운(기본 4시간)으로 칩 한 번 탭할 때마다 전면이 뜨는 일을 막는다.
+    unawaited(AdService.showInterstitialWithCooldown(placement: 'lucky_chip'));
   }
 
   // 퀵 행운 칩 (색상, 아이템, 방향)
