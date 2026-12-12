@@ -222,7 +222,6 @@ class AdService {
       if (!isSubscriber) {
         loadInterstitialAd();
         preloadRewardedAd();
-        preloadExitAd();
       }
       
       for (int i = 0; i < _listAdPoolSize; i++) {

@@ -457,7 +457,8 @@ class _AlarmScreenState extends ConsumerState<AlarmScreen> with WidgetsBindingOb
           ),
         ],
       ),
-    );
+    ),
+  );
 }
 
   void _showQuickAlarmSheet(BuildContext context) {
