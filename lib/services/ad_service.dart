@@ -1,13 +1,12 @@
 import 'dart:io';
 import 'dart:async';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'cookie_service.dart';
 
 class AdService {
   // 실제 광고 ID (사용자가 제공한 것)
   static const String _realBannerAdUnitId = 'ca-app-pub-7279511347629270/2023833925';
-  static const String _realNativeAdUnitId = 'ca-app-pub-7279511347629270/9295803377';
   static const String _realNativeAdAdvancedUnitId = 'ca-app-pub-7279511347629270/9295803377'; // 네이티브 광고 고급형 추가
   static const String _realInterstitialAdUnitId = 'ca-app-pub-7279511347629270/4802040508'; // 전면광고 추가
   static const String _realRewardedAdUnitId = 'ca-app-pub-7279511347629270/4530561850';
@@ -23,7 +22,7 @@ class AdService {
   // 개발 모드 여부
   // true: 항상 테스트 광고 사용
   // false: 릴리스 빌드에서 실제 광고 사용
-  static const bool _forceTestMode = false; // [배포용/홍보용 이미지 촬영용] false로 변경
+  static const bool _forceTestMode = bool.fromEnvironment('AD_TEST_MODE');
 
   static bool get _isTestMode => _forceTestMode; // kDebugMode 제외 (홍보용 이미지 촬영을 위해 실광고 ID 사용)
 
@@ -35,13 +34,6 @@ class AdService {
       return _isTestMode ? _testBannerAdUnitId : _realBannerAdUnitId;
     }
     return _testBannerAdUnitId;
-  }
-
-  static String get nativeAdUnitId {
-    if (Platform.isAndroid) {
-      return _isTestMode ? _testNativeAdUnitId : _realNativeAdUnitId;
-    }
-    return _testNativeAdUnitId;
   }
 
   static String get nativeAdAdvancedUnitId {
@@ -74,19 +66,6 @@ class AdService {
 
   // --- Preloading Logic ---
   
-  static NativeAd? _preloadedExitAd;
-  static Completer<void>? _exitAdLoadCompleter;
-
-  // 네이티브 광고 풀 크기.
-  // DAU 가 매우 적어서(일 5~6명) 광고를 많이 미리 적재해도 쓸 곳이 없다.
-  // 오히려 요청만 늘려 AdMob 일치율(match rate) 통계를 끌어내린다.
-  // 실패한 요청은 비용이 없으므로 수익에는 영향이 없지만, 지표는 나빠진다.
-  static const int _listAdPoolSize = 3;
-  static final List<NativeAd> _preloadedListAds = <NativeAd>[];
-  static final List<DateTime> _preloadedListAdTimes = <DateTime>[];
-  static final List<Completer<void>> _listAdWaiters = <Completer<void>>[];
-  static int _listAdLoadingCount = 0;
-
   // 전면 광고 관련
   static InterstitialAd? _interstitialAd;
   static bool _isInterstitialAdLoading = false;
@@ -107,7 +86,10 @@ class AdService {
   static Future<void> get initializationFuture => _initCompleter.future;
 
   // 구독 여부 (전면 광고 노출 제어용)
-  static bool isSubscriber = false;
+  static final ValueNotifier<bool> _subscriber = ValueNotifier(false);
+  static ValueListenable<bool> get subscriberListenable => _subscriber;
+  static bool get isSubscriber => _subscriber.value;
+  static set isSubscriber(bool value) => _subscriber.value = value;
 
   /// 광고 시스템 초기화 및 초기 프리로드 시작
   static Future<void> init() async {
@@ -217,12 +199,8 @@ class AdService {
       if (!isSubscriber) {
         loadInterstitialAd();
         preloadRewardedAd();
-        preloadExitAd();
       }
-      
-      for (int i = 0; i < _listAdPoolSize; i++) {
-        Timer(Duration(milliseconds: 300 * i), preloadListAd);
-      }
+
     } catch (e) {
       debugPrint('AdService: Error during MobileAds initialization: $e');
       _isInitializing = false;
@@ -252,8 +230,6 @@ class AdService {
           _interstitialAd = null;
           _preloadedRewardedAd?.dispose();
           _preloadedRewardedAd = null;
-          _preloadedExitAd?.dispose();
-          _preloadedExitAd = null;
         }
       }
     });
@@ -523,187 +499,5 @@ class AdService {
     // 단, mixin에서 처리하므로 여기서는 최소한의 알림만 수행
     onRewardEarned(); 
     preloadRewardedAd();
-  }
-
-  /// 종료 다이얼로그용 광고 사전 로드
-  static void preloadExitAd({Brightness? brightness}) async {
-    if (!_isInitialized) await initializationFuture;
-    if (_preloadedExitAd != null) return; // 이미 로드 중이거나 로드됨
-
-    final completer = Completer<void>();
-    _exitAdLoadCompleter = completer;
-
-    final isDarkMode = (brightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness) == Brightness.dark;
-
-    _preloadedExitAd = NativeAd(
-      adUnitId: nativeAdUnitId,
-      factoryId: 'dialogAd',
-      customOptions: {'theme': isDarkMode ? 'dark' : 'light'},
-      request: const AdRequest(),
-      nativeAdOptions: NativeAdOptions(
-        videoOptions: VideoOptions(
-          startMuted: true,
-          customControlsRequested: true, // [수정] 재생/음소거 버튼 숨김
-          clickToExpandRequested: false,
-        ),
-      ),
-      listener: NativeAdListener(
-        onAdLoaded: (ad) {
-          debugPrint('Preloaded Exit Ad loaded (Theme: ${isDarkMode ? "dark" : "light"})');
-          if (!completer.isCompleted) {
-            completer.complete();
-          }
-        },
-        onAdFailedToLoad: (ad, error) {
-          debugPrint('Preloaded Exit Ad failed: $error');
-          // [수정] 이미 핸드오프된 광고인 경우 여기서 dispose하지 않음 (UI에서 처리)
-          if (identical(_preloadedExitAd, ad)) {
-            ad.dispose();
-            _preloadedExitAd = null;
-            _exitAdLoadCompleter = null;
-          }
-          if (!completer.isCompleted) {
-             completer.completeError(error);
-          }
-        },
-      ),
-    )..load();
-  }
-
-  /// 리스트용 광고 사전 로드
-  static void preloadListAd({Brightness? brightness}) async {
-    if (!_isInitialized) await initializationFuture;
-
-    final now = DateTime.now();
-    // 오래된 광고(1시간 이상 경과)는 먼저 제거한다.
-    // 기존 구현은 풀 크기 검사를 먼저 해서, 풀이 가득 찬 상태에서는
-    // 만료된 광고를 정리하지 않고 즉시 반환해 버렸다. 그 결과 오래된
-    // 광고가 계속 쌓여 실제 사용 가능한 신선한 광고가 부족해졌다.
-    for (int i = _preloadedListAdTimes.length - 1; i >= 0; i--) {
-      if (now.difference(_preloadedListAdTimes[i]).inHours >= 1) {
-        final ad = _preloadedListAds.removeAt(i);
-        _preloadedListAdTimes.removeAt(i);
-        ad.dispose();
-      }
-    }
-
-    if (_preloadedListAds.length + _listAdLoadingCount >= _listAdPoolSize) return;
-
-    _listAdLoadingCount++;
-
-    final completer = Completer<void>();
-    final isDarkMode = (brightness ?? WidgetsBinding.instance.platformDispatcher.platformBrightness) == Brightness.dark;
-
-    final adToLoad = NativeAd(
-      adUnitId: nativeAdAdvancedUnitId,
-      factoryId: 'listTile',
-      customOptions: {'theme': isDarkMode ? 'dark' : 'light'},
-      request: const AdRequest(),
-      nativeAdOptions: NativeAdOptions(
-        mediaAspectRatio: MediaAspectRatio.landscape, // 영상/이미지가 잘 보이도록 가로 비율 설정
-        videoOptions: VideoOptions(
-          startMuted: true, // 소리 없이 시작 (알람 소리와 겹치지 않게)
-          customControlsRequested: true, // [수정] 재생/음소거 버튼 숨김
-          clickToExpandRequested: false,
-        ),
-      ),
-      listener: NativeAdListener(
-        onAdLoaded: (ad) {
-          debugPrint('Preloaded List Ad loaded (Theme: ${isDarkMode ? "dark" : "light"})');
-          _listAdLoadingCount = (_listAdLoadingCount - 1).clamp(0, 999999);
-          _preloadedListAds.add(ad as NativeAd);
-          _preloadedListAdTimes.add(DateTime.now());
-          if (!completer.isCompleted) {
-            completer.complete();
-          }
-          if (_listAdWaiters.isNotEmpty) {
-            final waiter = _listAdWaiters.removeAt(0);
-            if (!waiter.isCompleted) waiter.complete();
-          }
-          if (_preloadedListAds.length + _listAdLoadingCount < _listAdPoolSize) {
-            Timer(const Duration(milliseconds: 300), () => preloadListAd(brightness: brightness));
-          }
-        },
-        onAdFailedToLoad: (ad, error) {
-          debugPrint('Preloaded List Ad failed: $error');
-          ad.dispose();
-          _listAdLoadingCount = (_listAdLoadingCount - 1).clamp(0, 999999);
-
-          // 대기 중인 요청에 실패를 전파한다.
-          // 단, 동시에 다른 로드가 진행 중이거나 이미 광고가 남아 있다면
-          // 그 결과를 기다릴 수 있으므로 즉시 실패시키지 않는다.
-          // (기존 구현은 실패 1건으로 대기 중인 모든 요청을 실패시켜,
-          //  실제로는 곧 로드될 광고까지 화면에서 숨겨 버렸다)
-          final stillLoadingOrHasAds =
-              _preloadedListAds.isNotEmpty || _listAdLoadingCount > 0;
-          if (!stillLoadingOrHasAds) {
-            for (final waiter in _listAdWaiters) {
-              if (!waiter.isCompleted) {
-                waiter.completeError(error);
-              }
-            }
-            _listAdWaiters.clear();
-          }
-          if (!completer.isCompleted) {
-             completer.completeError(error);
-          }
-          // 실패 시 30초 후 재시도.
-          // DAU 가 적어 광고 요청 자체가 빈번하지 않으므로, 짧은 간격으로
-          // 재시도하면 실패한 요청만 쌓여 일치율 지표만 나빠진다.
-          Future.delayed(const Duration(seconds: 30), () => preloadListAd(brightness: brightness));
-        },
-      ),
-    );
-    adToLoad.load();
-  }
-
-  /// 모든 사전 로드된 광고 제거 (테마 변경 시 호출)
-  static void clearPreloadedAds() {
-    debugPrint('AdService: Clearing all preloaded ads due to theme change');
-    
-    // 리스트 광고 제거
-    for (final ad in _preloadedListAds) {
-      ad.dispose();
-    }
-    _preloadedListAds.clear();
-    _preloadedListAdTimes.clear();
-    
-    // 종료 광고 제거
-    _preloadedExitAd?.dispose();
-    _preloadedExitAd = null;
-    _exitAdLoadCompleter = null;
-    
-    // 로딩 중 카운트 초기화 (이미 로딩 중인 광고는 dispose logic에 의해 폐기됨)
-    _listAdLoadingCount = 0;
-  }
-
-  /// 사전 로드된 종료 광고 가져오기 (소비됨)
-  /// 반환값: (광고 객체, 로딩 완료 Future)
-  static (NativeAd?, Future<void>?) getExitAd() {
-    final ad = _preloadedExitAd;
-    final future = _exitAdLoadCompleter?.future;
-    
-    // 가져가면 다음 사용을 위해 변수 초기화 (1회용)
-    _preloadedExitAd = null;
-    _exitAdLoadCompleter = null;
-    
-    // 만약 광고는 있는데 future가 없다면, 이미 로드되었거나 로드에 실패한 상태일 수 있음.
-    // 안전을 위해 광고가 있을 때만 반환하고, future가 없으면 이미 완료된 것으로 간주할 수 있도록 함.
-    return (ad, future);
-  }
-
-  /// 사전 로드된 리스트 광고 가져오기 (소비됨)
-  static (NativeAd?, Future<void>?) getListAd() {
-    if (_preloadedListAds.isNotEmpty) {
-      final ad = _preloadedListAds.removeAt(0);
-      _preloadedListAdTimes.removeAt(0);
-      Timer(const Duration(milliseconds: 300), preloadListAd);
-      return (ad, Future.value());
-    }
-
-    preloadListAd();
-    final waiter = Completer<void>();
-    _listAdWaiters.add(waiter);
-    return (null, waiter.future);
   }
 }
