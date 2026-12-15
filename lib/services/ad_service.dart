@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'cookie_service.dart';
 
 class AdService {
@@ -319,6 +320,40 @@ class AdService {
     _interstitialAd!.show();
   }
 
+  // --- 전면 광고 빈도 제한 ---
+
+  /// 전면 광고 최소 간격. 너무 자주 뜨지 않도록 마지막 노출 시각을 저장한다.
+  static const Duration _interstitialMinGap = Duration(minutes: 10);
+  static const String _keyLastInterstitialShown = 'ads.last_interstitial_shown_at';
+
+  /// 미션 완료처럼 사용자 흐름이 자연스럽게 끊기는 시점에,
+  /// 최소 간격(10분) 안에서만 전면 광고를 보여준다.
+  /// 준비된 광고가 없으면 다음 기회를 위해 로드만 하고 조용히 넘어간다.
+  static Future<void> showInterstitialAdWithFrequency({VoidCallback? onAdDismissed}) async {
+    if (isSubscriber) {
+      onAdDismissed?.call();
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final last = prefs.getInt(_keyLastInterstitialShown) ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - last < _interstitialMinGap.inMilliseconds) {
+        onAdDismissed?.call();
+        return;
+      }
+      if (_interstitialAd == null) {
+        onAdDismissed?.call();
+        loadInterstitialAd(); // 다음을 위해 로드 시도
+        return;
+      }
+      await prefs.setInt(_keyLastInterstitialShown, now);
+      showInterstitialAd(onAdDismissed: onAdDismissed);
+    } catch (e) {
+      debugPrint('showInterstitialAdWithFrequency error: $e');
+      onAdDismissed?.call();
+    }
+  }
   /// 보상형 광고 사전 로드
   static void preloadRewardedAd({int attempt = 1}) async {
     if (!_isInitialized) {
