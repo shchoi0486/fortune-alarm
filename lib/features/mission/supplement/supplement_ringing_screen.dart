@@ -6,8 +6,6 @@ import 'package:fortune_alarm/l10n/app_localizations.dart';
 import 'providers/supplement_provider.dart';
 import '../../../services/supplement_alarm_service.dart';
 import '../../../services/notification_service.dart';
-import '../../../services/ad_service.dart';
-import '../../../widgets/ad_widgets.dart';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
@@ -364,17 +362,6 @@ class _SupplementRingingScreenState extends ConsumerState<SupplementRingingScree
                 ),
               ),
               const Spacer(),
-              if (!AdService.isSubscriber)
-                ListAdWidget(
-                  height: 215,
-                  factoryId: 'dialogAd',
-                  margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-                  backgroundColor: Colors.white.withOpacity(0.1),
-                  borderRadius: 16,
-                  showBorder: true,
-                  border: Border.all(color: Colors.white.withOpacity(0.2), width: 1.2),
-                  showShadow: false,
-                ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Column(
