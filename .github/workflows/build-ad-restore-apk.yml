@@ -74,17 +74,16 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.seriessnap.fortunealarm.adrestore'"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | tee -a verification.txt
-          found=""
-          for d in $(unzip -Z1 "$APK" 'classes*.dex'); do
-            if unzip -p "$APK" "$d" | grep -aq TestAdPlacementCard; then
-              found="$d"
-              break
-            fi
-          done
-          if [ -n "$found" ]; then
-            echo "marker: TestAdPlacementCard present in $found" | tee -a verification.txt
+          # Dart 코드는 dex가 아니라 kernel_blob.bin(debug)에 들어가므로 APK 전체 엔트리를 스캔한다.
+          marker="TestAdPlacementCard"
+          hit=""
+          while IFS= read -r e; do
+            if unzip -p "$APK" "$e" 2>/dev/null | grep -aqm1 "$marker"; then hit="$e"; break; fi
+          done < <(unzip -Z1 "$APK" | grep -E '^(assets/|lib/|classes.*\.dex$)')
+          if [ -n "$hit" ]; then
+            echo "marker: $marker present in $hit" | tee -a verification.txt
           else
-            echo "::error::TestAdPlacementCard missing from dex files"
+            echo "::error::$marker missing from APK entries"
             exit 1
           fi
 
@@ -143,16 +142,14 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.seriessnap.fortunealarm.adrestore'"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | tee -a verification-release.txt
+          # release에서는 Dart 문자열이 libapp.so에 있으므로 APK 전체 엔트리를 스캔한다.
           for marker in footer_text_native wake_completion_native ringing_snooze_native ringing_actions_native exit_confirmation_native; do
             ok=""
-            for d in $(unzip -Z1 "$APK" 'classes*.dex'); do
-              if unzip -p "$APK" "$d" | grep -aq "$marker"; then
-                ok="$d"
-                break
-              fi
-            done
+            while IFS= read -r e; do
+              if unzip -p "$APK" "$e" 2>/dev/null | grep -aqm1 "$marker"; then ok="$e"; break; fi
+            done < <(unzip -Z1 "$APK" | grep -E '^(assets/|lib/|classes.*\.dex$)')
             if [ -z "$ok" ]; then
-              echo "::error::marker $marker missing from dex files"
+              echo "::error::marker $marker missing from APK entries"
               exit 1
             fi
             echo "marker: $marker present in $ok" | tee -a verification-release.txt
