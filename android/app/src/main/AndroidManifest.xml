@@ -81,7 +81,7 @@
         <!-- AdMob App ID -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-7279511347629270~7938505586"/>
+            android:value="ca-app-pub-3940256099942544~3347511713"/>
 
         <!-- AdMob 최적화 설정 -->
         <meta-data

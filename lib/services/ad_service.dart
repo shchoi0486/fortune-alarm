@@ -23,8 +23,9 @@ class AdService {
   // true: 항상 테스트 광고 사용
   // false: 릴리스 빌드에서 실제 광고 사용
   static const bool _forceTestMode = bool.fromEnvironment('AD_TEST_MODE');
+  static const bool _adRestoreOffline = bool.fromEnvironment('AD_RESTORE_OFFLINE');
 
-  static bool get _isTestMode => _forceTestMode; // kDebugMode 제외 (홍보용 이미지 촬영을 위해 실광고 ID 사용)
+  static bool get _isTestMode => _forceTestMode || _adRestoreOffline;
 
   // [개발자 테스트용] 강제 유럽 설정 (배포 시에는 false여야 함)
   static bool showGdprTest = false; 
