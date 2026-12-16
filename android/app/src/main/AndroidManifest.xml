@@ -39,8 +39,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE" />
     
-    <!-- [추가] 위치 권한 (날씨 정보용) -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- [추가] 위치 권한 (날씨 정보용): 대략적 위치만 사용. Play 정확한 위치 권한 정책 대응으로 ACCESS_FINE_LOCATION 제거 -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
