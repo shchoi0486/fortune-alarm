@@ -47,6 +47,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'features/mission/supplement/supplement_mission_screen.dart';
 import 'features/mission/water/water_mission_screen.dart';
 import 'widgets/fortune_cookie_bar.dart';
+import 'widgets/test_ad_placement_card.dart';
 import 'services/cookie_service.dart';
 import 'services/sharing_service.dart';
 import 'providers/mission_provider.dart';
@@ -109,17 +110,22 @@ void main() async {
     debugPrint('Step 3: Basic services initialized');
 
     // Firebase 초기화는 앱 시작을 위해 필수적이므로 여기서 대기하되, 오류 발생 시 무시
-    debugPrint('Step 4: Initializing Firebase...');
-    try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      ).timeout(const Duration(seconds: 5));
-      debugPrint('Step 5: Firebase initialized');
-      // 퍼널 분석은 앱 시작을 막지 않도록 기다리지 않는다.
-      // (AnalyticsService 내부에서 실패/타임아웃을 모두 삼킨다)
-      unawaited(AnalyticsService.init());
-    } catch (e) {
-      debugPrint('Firebase initialization failed or timed out: $e');
+    const adRestoreOffline = bool.fromEnvironment('AD_RESTORE_OFFLINE');
+    if (adRestoreOffline) {
+      debugPrint('Step 4: Firebase skipped for offline ad restore test');
+    } else {
+      debugPrint('Step 4: Initializing Firebase...');
+      try {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        ).timeout(const Duration(seconds: 5));
+        debugPrint('Step 5: Firebase initialized');
+        // 퍼널 분석은 앱 시작을 막지 않도록 기다리지 않는다.
+        // (AnalyticsService 내부에서 실패/타임아웃을 모두 삼킨다)
+        unawaited(AnalyticsService.init());
+      } catch (e) {
+        debugPrint('Firebase initialization failed or timed out: $e');
+      }
     }
 
     // 6. 광고 서비스 초기화 (구독 여부 확인 후 진행)
@@ -1427,7 +1433,21 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
                         ),
                       ],
                     ),
-                    // [P1-2] 앱 종료 다이얼로그 네이티브 광고 제거 (아침/종료 흐름 방해 금지)
+                    if (TestAdPlacementCard.isEnabled)
+                      ValueListenableBuilder<bool>(
+                        valueListenable: AdService.subscriberListenable,
+                        builder: (context, isSubscriber, _) {
+                          if (isSubscriber) return const SizedBox.shrink();
+                          return const Padding(
+                            padding: EdgeInsets.only(top: 20),
+                            child: TestAdPlacementCard(
+                              slotName: 'exit_confirmation_native',
+                              height: 200,
+                              borderRadius: 20,
+                            ),
+                          );
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -1560,10 +1580,42 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
                 ),
               ),
               
-              // 2. 시스템 네비게이션바 영역만 확보 (상시 하단 배너 광고 제거)
-              // [P0] 메뉴바 아래에 늘 붙어 있던 텍스트 광고(ListAdWidget)를 제거한다.
-              // 첫 화면부터 광고가 자리를 차지해 이탈을 키우던 지점이라,
-              // 광고는 운세 잠금 해제/기상 완료 등 사용자가 선택한 순간에만 노출한다.
+              // 2. 텍스트 광고 위치 테스트 (메뉴바와 시스템 네비게이션바 사이)
+              // 이전 35dp textBanner 자리를 복원하되, 메뉴와 광고 사이에
+              // 클릭되지 않는 16dp 간격을 두고 전체 51dp를 고정 확보한다.
+              if (TestAdPlacementCard.isEnabled)
+                ValueListenableBuilder<bool>(
+                  valueListenable: AdService.subscriberListenable,
+                  builder: (context, isSubscriber, _) {
+                    if (isSubscriber) return const SizedBox.shrink();
+                    return SizedBox(
+                      height: 51,
+                      width: double.infinity,
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 16,
+                            color: isDark ? const Color(0xFF121212) : Colors.white,
+                          ),
+                          TestAdPlacementCard(
+                            slotName: 'footer_text_native',
+                            height: 35,
+                            backgroundColor: isDark ? const Color(0xFF121212) : Colors.white,
+                            borderRadius: 0,
+                            border: Border(
+                              top: BorderSide(
+                                color: isDark ? Colors.white12 : const Color(0xFFE0E0E0),
+                                width: 0.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+
+              // 3. 시스템 네비게이션바 영역 확보
               SafeArea(top: false, child: const SizedBox.shrink()),
             ],
           ),

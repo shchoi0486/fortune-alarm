@@ -8,14 +8,15 @@ import 'package:fortune_alarm/l10n/app_localizations.dart';
 
 import '../../providers/bottom_nav_provider.dart';
 import '../../providers/saju_provider.dart';
+import '../../services/ad_service.dart';
+import '../../widgets/test_ad_placement_card.dart';
 
 /// 기상 완료 화면.
 ///
 /// 알람을 해제한 직후에 '오늘의 운세' 핵심 요약(행운의 색·행운의 물건·길한 방향·오늘의 조언)을
-/// 광고나 쿠키 없이 바로 보여줍니다. 상세 운세(타로·토정비결 등)는 '자세한 결과 확인하기'를
-/// 눌렀을 때만 기존 운세 탭 경로를 사용합니다.
-///
-/// ※ 이 화면에는 광고를 넣지 않습니다. (알람 해제 순간은 광고 금지 구역)
+/// 바로 보여줍니다. 상세 운세(타로·토정비결 등)는 '자세한 결과 확인하기'를
+/// 눌렀을 때만 기존 운세 탭 경로를 사용합니다. 테스트 광고 카드는 버튼 아래
+/// 콘텐츠 끝에만 둬 알람 해제 버튼의 위치가 바뀌지 않게 합니다.
 class WakeUpSummaryScreen extends ConsumerStatefulWidget {
   const WakeUpSummaryScreen({super.key});
 
@@ -335,6 +336,17 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                     style: const TextStyle(fontSize: 15),
                   ),
                 ),
+                if (TestAdPlacementCard.isEnabled && !AdService.isSubscriber) ...[
+                  const SizedBox(height: 24),
+                  // 이전 기상 완료 광고와 같은 215dp dialogAd 자리다.
+                  // 버튼 아래 스크롤 끝에 배치해 버튼이 밀리지 않게 한다.
+                  TestAdPlacementCard(
+                    slotName: 'wake_completion_native',
+                    height: 215,
+                    backgroundColor: Colors.white.withOpacity(0.05),
+                    border: Border.all(color: Colors.white.withOpacity(0.1)),
+                  ),
+                ],
               ],
             ),
           ),

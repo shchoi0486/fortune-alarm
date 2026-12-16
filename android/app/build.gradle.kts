@@ -5,7 +5,12 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
+}
+// The temporary ad-restore test build must not require a Firebase client for
+// its distinct debug applicationId. Normal builds still apply the plugin.
+if (System.getenv("AD_RESTORE_OFFLINE") != "true") {
+    apply(plugin = "com.google.gms.google-services")
 }
 
 android {
@@ -63,6 +68,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 테스트용 설치본이 운영 앱을 덮어쓰지 않도록 분리한다.
+            applicationIdSuffix = ".adrestore"
+            versionNameSuffix = "-adrestore"
+            resValue("string", "app_name", "Fortune Ad Test")
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

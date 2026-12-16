@@ -17,6 +17,8 @@ import '../../services/notification_service.dart';
 import '../../services/alarm_scheduler_service.dart';
 import '../../services/analytics_service.dart';
 import '../../services/ml_service.dart';
+import '../../services/ad_service.dart';
+import '../../widgets/test_ad_placement_card.dart';
 import '../../data/models/alarm_model.dart';
 import '../../core/constants/mission_type.dart';
 import '../../services/camera_service.dart';
@@ -1054,7 +1056,14 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
                               ),
                             ),
                           const Spacer(),
-                          // [P1-2] 아침 울림 화면 네이티브 광고 제거 (알람 해제까지 방해 금지)
+                          if (TestAdPlacementCard.isEnabled && !AdService.isSubscriber)
+                            TestAdPlacementCard(
+                              slotName: 'ringing_snooze_native',
+                              height: 215,
+                              margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+                              backgroundColor: _getContrastColor().withOpacity(_getContrastColor() == Colors.white ? 0.3 : 0.1),
+                              border: Border.all(color: _getContrastColor().withOpacity(0.5), width: 1.2),
+                            ),
                           ],
                         ),
                       );
@@ -1070,9 +1079,16 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // [P1-2] 미루기/미션 버튼 위 네이티브 광고 제거
+                    if (TestAdPlacementCard.isEnabled && !AdService.isSubscriber && _snoozeTargetTime == null)
+                      TestAdPlacementCard(
+                        slotName: 'ringing_actions_native',
+                        height: 215,
+                        margin: const EdgeInsets.only(bottom: 24),
+                        backgroundColor: _getContrastColor().withOpacity(_getContrastColor() == Colors.white ? 0.3 : 0.1),
+                        border: Border.all(color: _getContrastColor().withOpacity(0.5), width: 1.2),
+                      ),
 
-                    // 버튼 레이아웃 (미루기 + 미션 시작) - 광고 아래로 이동
+                    // 버튼 레이아웃 (미루기 + 미션 시작)
                     Row(
                       children: [
                         // 알람 미루기 버튼
