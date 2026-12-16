@@ -73,10 +73,17 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -q "package: name='com.seriessnap.fortunealarm.adrestore'"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | tee -a verification.txt
-          if unzip -p "$APK" classes.dex | grep -aq TestAdPlacementCard; then
-            echo "marker: TestAdPlacementCard present in classes.dex" | tee -a verification.txt
+          found=""
+          for d in $(unzip -Z1 "$APK" 'classes*.dex'); do
+            if unzip -p "$APK" "$d" | grep -aq TestAdPlacementCard; then
+              found="$d"
+              break
+            fi
+          done
+          if [ -n "$found" ]; then
+            echo "marker: TestAdPlacementCard present in $found" | tee -a verification.txt
           else
-            echo "::error::TestAdPlacementCard missing from classes.dex"
+            echo "::error::TestAdPlacementCard missing from dex files"
             exit 1
           fi
 
