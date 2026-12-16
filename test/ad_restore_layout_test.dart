@@ -214,24 +214,26 @@ void main() {
     );
     expect(footerRect.top - navRect.bottom, greaterThanOrEqualTo(16));
 
-    final alarmButtonRect = tester.getRect(find.text('TURN OFF'));
+    final alarmButtonRect = tester.getRect(find.widgetWithText(ElevatedButton, 'TURN OFF'));
+    final ringingSlot = find.byWidgetPredicate(
+      (widget) =>
+          widget is TestAdPlacementCard &&
+          widget.slotName == 'ringing_actions_native',
+    );
     final ringingRect = tester.getRect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is TestAdPlacementCard &&
-            widget.slotName == 'ringing_actions_native',
-      ),
+      find.descendant(of: ringingSlot, matching: find.byType(DecoratedBox)).first,
     );
     expect(ringingRect.overlaps(alarmButtonRect), isFalse);
     expect(alarmButtonRect.top - ringingRect.bottom, 24);
 
-    final exitButtonRect = tester.getRect(find.text('EXIT'));
+    final exitButtonRect = tester.getRect(find.widgetWithText(TextButton, 'EXIT'));
+    final exitSlot = find.byWidgetPredicate(
+      (widget) =>
+          widget is TestAdPlacementCard &&
+          widget.slotName == 'exit_confirmation_native',
+    );
     final exitAdRect = tester.getRect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is TestAdPlacementCard &&
-            widget.slotName == 'exit_confirmation_native',
-      ),
+      find.descendant(of: exitSlot, matching: find.byType(DecoratedBox)).first,
     );
     expect(exitAdRect.overlaps(exitButtonRect), isFalse);
     expect(exitAdRect.top - exitButtonRect.bottom, greaterThanOrEqualTo(20));
