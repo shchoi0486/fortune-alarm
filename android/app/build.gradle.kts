@@ -75,6 +75,10 @@ android {
             resValue("string", "app_name", "Fortune Ad Test")
         }
         release {
+            // 테스트용 설치본이 운영 앱을 덮어쓰지 않도록 분리한다.
+            applicationIdSuffix = ".adrestore"
+            versionNameSuffix = "-adrestore"
+            resValue("string", "app_name", "Fortune Ad Test")
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = if (keystorePropertiesFile.exists()) {
