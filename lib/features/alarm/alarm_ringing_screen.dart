@@ -41,6 +41,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../../providers/bottom_nav_provider.dart';
+import '../../services/ad_service.dart';
+import '../../widgets/native_ad_slot.dart';
 import 'wake_up_summary_screen.dart';
 
 class AlarmRingingScreen extends ConsumerStatefulWidget {
@@ -1054,7 +1056,7 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
                               ),
                             ),
                           const Spacer(),
-                          // [P1-2] 아침 울림 화면 네이티브 광고 제거 (알람 해제까지 방해 금지)
+                          // 광고는 아래(미루기·미션 버튼 위) 한 곳에만 둔다.
                           ],
                         ),
                       );
@@ -1070,7 +1072,17 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // [P1-2] 미루기/미션 버튼 위 네이티브 광고 제거
+                    // [수익 복구] 미루기/미션 버튼 위 네이티브 광고 자리 (예전과 동일 215dp)
+                    // 화면이 낮은 기기에서는 광고도 같이 줄어들게 해 버튼이 화면 밖으로
+                    // 밀리지 않게 한다.
+                    if (!AdService.isSubscriber && _snoozeTargetTime == null)
+                      NativeAdSlot(
+                        slotName: 'ringing_actions_native',
+                        height: math.min(215, MediaQuery.of(context).size.height * 0.26),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        backgroundColor: _getContrastColor().withOpacity(_getContrastColor() == Colors.white ? 0.3 : 0.1),
+                        border: Border.all(color: _getContrastColor().withOpacity(0.5), width: 1.2),
+                      ),
 
                     // 버튼 레이아웃 (미루기 + 미션 시작) - 광고 아래로 이동
                     Row(

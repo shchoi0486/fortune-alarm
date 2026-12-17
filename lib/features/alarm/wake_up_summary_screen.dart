@@ -10,15 +10,18 @@ import 'package:fortune_alarm/l10n/app_localizations.dart';
 import '../../providers/bottom_nav_provider.dart';
 import '../../providers/saju_provider.dart';
 import '../../services/ad_service.dart';
+import '../../widgets/native_ad_slot.dart';
 
 /// 기상 완료 화면.
 ///
 /// 알람을 해제한 직후에 '오늘의 운세' 핵심 요약(행운의 색·행운의 물건·길한 방향·오늘의 조언)을
-/// 광고나 쿠키 없이 바로 보여줍니다. 상세 운세(타로·토정비결 등)는 '자세한 결과 확인하기'를
+/// 바로 보여줍니다. 상세 운세(타로·토정비결 등)는 '자세한 결과 확인하기'를
 /// 눌렀을 때만 기존 운세 탭 경로를 사용합니다.
 ///
-/// ※ 이 화면 자체에는 광고를 넣지 않습니다. 화면 안에 배너·네이티브를 두지 않고,
-///   요약을 다 보고 '나가기'를 누르는 순간에만 전면 광고를 하루 1회 노출합니다.
+/// ※ 광고: 예전과 같게 화면 맨 아래에 215dp 네이티브 광고 자리(`wake_completion_native`)를
+///   둔다. 단, 상단 요소(햇님·인사말·시계·날짜·운세 카드)와 버튼까지 모두 한 화면에
+///   들어오도록 여백·폰트를 콤팩트하게 잡았고, 광고는 스크롤 밖 하단에 고정한다.
+///   작은 기기(360x640 등)에서만 위쪽 내용이 스크롤된다.
 class WakeUpSummaryScreen extends ConsumerStatefulWidget {
   const WakeUpSummaryScreen({super.key});
 
@@ -38,6 +41,9 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
   int _adviceIndex = 0;
   String _userName = '';
   bool _isLeaving = false;
+
+  /// 하단 네이티브 광고가 실제로 붙었는지. 붙었으면 나갈 때 전면 광고를 띄우지 않는다.
+  bool _nativeAdFilled = false;
 
   @override
   void initState() {
@@ -120,23 +126,24 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
   }
 
   /// [수익] 기상 완료 후 나갈 때 전면 광고를 한 번만 보여주고 이동한다.
+  /// - 하단 네이티브 광고(`wake_completion_native`)가 이미 붙어 있으면 건너뛴다.
+  ///   예전처럼 화면 아래 광고 하나만 보이게 하고, 광고가 붙지 못한 경우에만
+  ///   전면 광고로 빈 자리를 메운다(하루 1회 + 3시간 쿨다운).
   /// - 구독자는 AdService 안에서 건너뛴다.
-  /// - 하루 1회(oncePerDay) + 3시간 쿨다운으로, 알람을 두 번 끄는 날에도
-  ///   아침마다 광고가 반복되지 않는다.
-  /// - 요약(오늘의 운세)을 먼저 보여주고 나가는 순간에만 노출해
-  ///   알람 해제 직후 기분을 해치지 않도록 했다.
   Future<void> _leave({required bool openFortune}) async {
     if (_isLeaving) return;
     setState(() => _isLeaving = true);
 
-    try {
-      await AdService.showInterstitialWithCooldown(
-        placement: 'wake_up_summary',
-        minInterval: const Duration(hours: 3),
-        oncePerDay: true,
-      );
-    } catch (e) {
-      debugPrint('[WakeUpSummary] Interstitial skipped: $e');
+    if (!_nativeAdFilled) {
+      try {
+        await AdService.showInterstitialWithCooldown(
+          placement: 'wake_up_summary',
+          minInterval: const Duration(hours: 3),
+          oncePerDay: true,
+        );
+      } catch (e) {
+        debugPrint('[WakeUpSummary] Interstitial skipped: $e');
+      }
     }
 
     if (!mounted) return;
@@ -265,110 +272,134 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
       child: Scaffold(
         backgroundColor: const Color(0xFF121212),
         body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Icon(
-                  Icons.wb_sunny_rounded,
-                  color: Colors.amberAccent,
-                  size: 48,
-                ),
-                const SizedBox(height: 16),
-                if (_userName.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      _userName,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+          child: Column(
+            children: [
+              // 상단 요약: 작은 기기(360x640 등)에서는 여기만 스크롤된다.
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(
+                        Icons.wb_sunny_rounded,
                         color: Colors.amberAccent,
+                        size: 30,
                       ),
-                    ),
-                  ),
-                Text(
-                  l10n.morningGreeting,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 16,
-                    height: 1.5,
-                    color: Colors.white.withOpacity(0.85),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(
-                      timeString,
-                      style: const TextStyle(
-                        fontSize: 56,
-                        fontWeight: FontWeight.w300,
-                        color: Colors.white,
-                        height: 1.0,
+                      const SizedBox(height: 4),
+                      if (_userName.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(
+                            _userName,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.amberAccent,
+                            ),
+                          ),
+                        ),
+                      Text(
+                        l10n.morningGreeting,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.25,
+                          color: Colors.white.withOpacity(0.85),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      amPmString,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white.withOpacity(0.8),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            timeString,
+                            style: const TextStyle(
+                              fontSize: 40,
+                              fontWeight: FontWeight.w300,
+                              color: Colors.white,
+                              height: 1.0,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            amPmString,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withOpacity(0.8),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  dateString,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.white.withOpacity(0.6),
+                      const SizedBox(height: 2),
+                      Text(
+                        dateString,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white.withOpacity(0.6),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildFortuneCard(l10n),
+                      const SizedBox(height: 8),
+                      ElevatedButton(
+                        onPressed: _isLeaving ? null : () => _leave(openFortune: true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.amberAccent,
+                          foregroundColor: Colors.black87,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          minimumSize: const Size.fromHeight(44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          elevation: 0,
+                        ),
+                        child: Text(
+                          l10n.checkDetailResult,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      TextButton(
+                        onPressed: _isLeaving ? null : () => _leave(openFortune: false),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white70,
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          minimumSize: const Size.fromHeight(34),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          l10n.close,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                _buildFortuneCard(l10n),
-                const SizedBox(height: 20),
-                ElevatedButton(
-                  onPressed: _isLeaving ? null : () => _leave(openFortune: true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.amberAccent,
-                    foregroundColor: Colors.black87,
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    l10n.checkDetailResult,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+              ),
+              // 기상 완료 광고: 예전과 같은 215dp 네이티브 자리.
+              // 스크롤 밖 하단에 고정해, 일반 기기에서는 스크롤 없이 한 화면에 다 보인다.
+              if (!AdService.isSubscriber && AdService.isAdsEnabled)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: NativeAdSlot(
+                    slotName: 'wake_completion_native',
+                    backgroundColor: Colors.white.withOpacity(0.05),
+                    border: Border.all(color: Colors.white.withOpacity(0.1)),
+                    onAvailabilityChanged: (filled) => _nativeAdFilled = filled,
                   ),
                 ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: _isLeaving ? null : () => _leave(openFortune: false),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white70,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: Text(
-                    l10n.close,
-                    style: const TextStyle(fontSize: 15),
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -382,10 +413,10 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
     final String advice = _adviceList(l10n)[_adviceIndex % _adviceList(l10n).length];
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white.withOpacity(0.12)),
       ),
       child: Column(
@@ -393,13 +424,15 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
         children: [
           Row(
             children: [
-              const Text('🔮', style: TextStyle(fontSize: 22)),
-              const SizedBox(width: 8),
+              const Text('\u{1F52E}', style: TextStyle(fontSize: 18)),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   l10n.todaysFortuneTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 15,
                     fontWeight: FontWeight.bold,
                     color: Colors.white,
                   ),
@@ -407,8 +440,8 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
               ),
               if (_isLoading)
                 const SizedBox(
-                  width: 18,
-                  height: 18,
+                  width: 16,
+                  height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     color: Colors.amberAccent,
@@ -416,7 +449,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                 )
               else
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.amberAccent.withOpacity(0.15),
                     borderRadius: BorderRadius.circular(20),
@@ -424,7 +457,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                   child: Text(
                     l10n.totalScoreWithPoints(_score),
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: Colors.amberAccent,
                     ),
@@ -432,9 +465,9 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Divider(color: Colors.white.withOpacity(0.1), height: 1),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -445,7 +478,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                   value: colorName,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: _buildLuckTile(
                   icon: _itemIcons[_itemIndex % _itemIcons.length],
@@ -454,7 +487,7 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                   value: itemName,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: _buildLuckTile(
                   icon: Icons.explore_rounded,
@@ -465,22 +498,24 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 8),
           Text(
             l10n.todaysAdvice,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: Colors.white.withOpacity(0.5),
-              letterSpacing: 0.4,
+              letterSpacing: 0.3,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Text(
             advice,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 14,
-              height: 1.5,
+              fontSize: 12,
+              height: 1.3,
               color: Colors.white,
             ),
           ),
@@ -496,30 +531,33 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
     required String value,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.04),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: iconColor, size: 22),
-          const SizedBox(height: 8),
+          Icon(icon, color: iconColor, size: 16),
+          const SizedBox(height: 4),
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               color: Colors.white.withOpacity(0.5),
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1),
           Text(
             value,
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: Colors.white,
             ),

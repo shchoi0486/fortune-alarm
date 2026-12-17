@@ -14,6 +14,11 @@ class ListAdWidget extends StatefulWidget {
   final Border? border;
   final String factoryId;
 
+  /// 광고가 실제로 화면에 붙었는지(true) / 붙지 않았는지(false) 알려주는 콜백.
+  /// 자리를 비워 둘 수 없는 화면(기상 완료 등)에서 "광고가 없을 때 다른 수익 수단을
+  /// 쓸지" 판단하는 용도다. UI 갱신 목적이 아니므로 setState 없이 값만 전달한다.
+  final ValueChanged<bool>? onAvailabilityChanged;
+
   const ListAdWidget({
     super.key, 
     this.margin, 
@@ -24,6 +29,7 @@ class ListAdWidget extends StatefulWidget {
     this.borderRadius = 20,
     this.border,
     this.factoryId = 'listTile',
+    this.onAvailabilityChanged,
   });
 
   @override
@@ -100,6 +106,7 @@ class _ListAdWidgetState extends State<ListAdWidget> {
         setState(() {
           _errorMessage = 'Timeout';
         });
+        widget.onAvailabilityChanged?.call(false);
       }
     });
 
@@ -185,6 +192,7 @@ class _ListAdWidgetState extends State<ListAdWidget> {
                   _isLoaded = true;
                   _errorMessage = '';
                 });
+                widget.onAvailabilityChanged?.call(true);
               }
             });
           },
@@ -197,6 +205,7 @@ class _ListAdWidgetState extends State<ListAdWidget> {
                 _nativeAd = null; // [수정] 실패 시 명시적으로 null 처리
                 _errorMessage = 'Code: ${error.code}\n${error.message}'; // 에러 메시지 저장
               });
+              widget.onAvailabilityChanged?.call(false);
             }
           },
         ),
