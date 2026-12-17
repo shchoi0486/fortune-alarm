@@ -276,11 +276,19 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
             children: [
               // 상단 요약: 작은 기기(360x640 등)에서는 여기만 스크롤된다.
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+                    child: ConstrainedBox(
+                      // 남는 공간은 위아래로 나눠 가운데 정렬한다(광고는 하단 고정).
+                      // 작은 기기에서는 minHeight가 내용보다 작아져 그대로 스크롤된다.
+                      constraints: BoxConstraints(
+                        minHeight: math.max(0, constraints.maxHeight - 12),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                       const Icon(
                         Icons.wb_sunny_rounded,
                         color: Colors.amberAccent,
@@ -383,7 +391,9 @@ class _WakeUpSummaryScreenState extends ConsumerState<WakeUpSummaryScreen> {
                           style: const TextStyle(fontSize: 13),
                         ),
                       ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
