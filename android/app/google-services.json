@@ -25,6 +25,26 @@
         }
       },
       "admob_app_id": "ca-app-pub-7279511347629270~7938505586"
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:000000000000:android:fortunealarmtest",
+        "android_client_info": {
+          "package_name": "com.seriessnap.fortunealarm.test"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBJf6e7L60I7uhQCHzlycEAOq-s6JYu8ig"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      },
+      "admob_app_id": "ca-app-pub-7279511347629270~7938505586"
     }
   ],
   "configuration_version": "1"

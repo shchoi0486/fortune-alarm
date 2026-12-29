@@ -48,6 +48,15 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
+
+        // [테스트 설치본] TEST_BUILD=true 로 빌드하면 패키지명 뒤에 .test 를 붙인다.
+        // Play 설치본과 패키지가 달라져서, 사용자가 쓰던 알람/데이터를 지우지 않고
+        // 나란히 설치해 광고 모양·꺼진 알람 자동 켜짐을 직접 확인할 수 있다.
+        // (Play 업로드용 AAB 는 이 env 없이 빌드하므로 영향 없음)
+        if (System.getenv("TEST_BUILD") == "true") {
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
     }
     
     dependencies {
