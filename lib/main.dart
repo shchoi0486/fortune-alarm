@@ -47,7 +47,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'features/mission/supplement/supplement_mission_screen.dart';
 import 'features/mission/water/water_mission_screen.dart';
 import 'widgets/fortune_cookie_bar.dart';
-import 'widgets/ad_banner_widget.dart';
+import 'widgets/ad_widgets.dart'; // 하단 텍스트 배너(ListAdWidget)
 import 'services/cookie_service.dart';
 import 'services/sharing_service.dart';
 import 'providers/mission_provider.dart';
@@ -1576,14 +1576,32 @@ class _MainScreenState extends ConsumerState<MainScreen> with WidgetsBindingObse
                 ),
               ),
               
-              // 2. 시스템 네비게이션바 영역만 확보 + 상시 하단 배너 광고
-              // [수익 복구] d911e2e 에서 완전히 제거됐던 하단 적응형 배너를 복구한다.
-              // 단, 포춘패스 구독자에게는 나오지 않는다(배너 자체가 구독자면 숨김).
+              // 2. 텍스트 광고 (메뉴바와 시스템 네비게이션바 사이)
+              // [높이 복구] d911e2e 이전에 쓰던 35dp 한 줄 텍스트 배너로 되돌린다.
+              // b2941096 에서 복구한 적응형 배너는 한 줄 텍스트보다 2~3배 높아
+              // 메뉴바 아래를 크게 차지했다. textBanner 네이티브 레이아웃
+              // (android/app/src/main/res/layout/text_banner_native_ad.xml)은
+              // AD 배지 + 헤드라인 1줄 + 본문 1줄로, 35dp 높이에 맞춰 만든
+              // 텍스트 전용 광고다. 광고 뷰를 잘라내거나 찌그러뜨리지 않는다.
+              // 포춘패스 구독자에게는 나오지 않는다(위젯 내부에서도 한 번 더 막음).
               if (!AdService.isSubscriber)
                 SafeArea(
                   top: false,
-                  child: AdBannerWidget(
-                    margin: const EdgeInsets.symmetric(vertical: 2),
+                  child: ListAdWidget(
+                    height: 35,
+                    margin: EdgeInsets.zero,
+                    backgroundColor:
+                        isDark ? const Color(0xFF121212) : Colors.white,
+                    factoryId: 'textBanner',
+                    showBorder: false,
+                    showShadow: false,
+                    borderRadius: 0,
+                    border: Border(
+                      top: BorderSide(
+                        color: isDark ? Colors.white12 : const Color(0xFFE0E0E0),
+                        width: 0.5,
+                      ),
+                    ),
                   ),
                 )
               else

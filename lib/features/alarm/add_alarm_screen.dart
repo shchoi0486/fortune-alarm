@@ -4382,9 +4382,11 @@ class _AddAlarmScreenState extends ConsumerState<AddAlarmScreen> with WidgetsBin
       final alarm = AlarmModel(
         id: prevAlarm?.id ?? const Uuid().v4(),
         time: alarmTime,
-        // 꺼 둔 알람을 편집했다고 자동으로 켜지지 않아야 한다.
-        // 이 화면에는 활성/비활성 토글이 없으므로 기존 상태를 그대로 유지한다.
-        isEnabled: prevAlarm?.isEnabled ?? true,
+        // [사용자 요청] 꺼 둔 알람이라도 시간/미션 등을 수정하고 저장하면 켜진 상태로 저장한다.
+        // 이 화면에는 활성/비활성 토글이 없어서, 예전에는 꺼진 알람을 고쳐도 꺼진 채로 남아
+        // "시간을 고쳤는데 안 울린다"가 됐다. 저장 = 켜기로 통일하고, 아래에서 바로 예약한다.
+        // (예약에 실패하면 기존과 동일하게 '꺼진 상태로 저장 + 권한 안내'로 떨어진다)
+        isEnabled: true,
         missionType: _selectedMission,
         label: _labelController.text,
         referenceImagePaths: _referenceImagePaths.whereType<String>().toList(),

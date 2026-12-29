@@ -16,6 +16,7 @@ import '../../providers/mission_provider.dart';
 import '../../services/notification_service.dart';
 import '../../services/alarm_scheduler_service.dart';
 import '../../services/analytics_service.dart';
+import '../../services/app_review_service.dart';
 import '../../services/ml_service.dart';
 import '../../data/models/alarm_model.dart';
 import '../../core/constants/mission_type.dart';
@@ -826,6 +827,10 @@ class _AlarmRingingScreenState extends ConsumerState<AlarmRingingScreen> with Wi
       } catch (e) {
         debugPrint('Error completing mission in _handleAlarmCompletion: $e');
       }
+
+      // 5. 인앱 리뷰: 기상 성공 3회째에 한 번만 Play 리뷰 카드를 띄운다.
+      //    (화면 전환을 막지 않도록 기다리지 않는다. 서비스 안에서 2초 뒤에 띄운다)
+      unawaited(AppReviewService.recordSuccessfulWake());
     } catch (e) {
       // _stopAlarm() 이후 예외가 나도 사용자를 멈춘 화면에 두지 않는다.
       // (이전에는 이 catch 가 없어서 소리만 꺼진 채 화면이 멈추는 좀비 상태가 됐다)

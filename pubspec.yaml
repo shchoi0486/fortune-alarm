@@ -70,6 +70,8 @@ dependencies:
   firebase_database: ^12.1.1
   cloud_functions: ^6.0.5
   in_app_purchase: ^3.3.1
+  # 기상 성공 3회 뒤 Play 인앱 리뷰 카드 (사전 질문/리워드 없음)
+  in_app_review: ^2.0.12
   url_launcher: ^6.3.1
   signature: ^6.3.0
   emoji_picker_flutter: ^3.0.0
