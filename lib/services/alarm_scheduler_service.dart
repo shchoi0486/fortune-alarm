@@ -537,6 +537,10 @@ class AlarmSchedulerService {
     }
   }
 
+  /// `main.dart` 의 알림 탭 처리에서도 같은 기준(울림 6시간·펜딩 5분)으로
+  /// "지금 진행 중인 알람"인지 확인할 수 있게 공개한다.
+  static Future<bool> isAlarmInProgress(String alarmId) => _isAlarmInProgress(alarmId);
+
   /// 지금 울리고 있는(또는 방금 울려서 화면 복원을 기다리는) 알람인지 확인한다.
   ///
   /// 이 상태에서 알람을 끄거나 알림을 지우면, 정작 울려야 할 알람이 조용히 사라진다.

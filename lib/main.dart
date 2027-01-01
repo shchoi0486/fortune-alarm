@@ -684,10 +684,16 @@ Future<void> _onNotificationTap(String? payload) async {
 
   final differenceInMinutes = now.difference(effectiveAlarmTime).inMinutes;
 
-  // 알람 시간이 현재 시간보다 15분 이상 차이 나면 스킵 (기존 2분에서 15분으로 완화하여 안정성 확보)
+  // 알람 시간이 현재 시간보다 15분 이상 차이 나면 스킵 (기존 2분에서 15분으로 완화하여 안정성 확보).
+  // 단, 지금 실제로 울림 화면이 진행 중인 알람(울림 6시간 창)의 알림을 다시 탭한 경우라면
+  // 15분이 지났어도 울림 화면으로 복귀시킨다.
   if (differenceInMinutes.abs() > 15) {
-    debugPrint('Stale notification tapped. Difference: $differenceInMinutes minutes. Ignoring.');
-    return;
+    final bool inProgress = await AlarmSchedulerService.isAlarmInProgress(actualPayload);
+    if (!inProgress) {
+      debugPrint('Stale notification tapped. Difference: $differenceInMinutes minutes. Ignoring.');
+      return;
+    }
+    debugPrint('[Main] In-progress alarm tap allowed after 15 min. Difference: $differenceInMinutes minutes.');
   }
 
   // 화면 이동 시 Navigator가 준비될 때까지 대기
